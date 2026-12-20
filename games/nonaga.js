@@ -1254,3 +1254,13 @@ buildPersistentSvgNodes();
 bindEvents();
 render();
 maybeScheduleAI();
+
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker
+            .register('./nonaga-sw.js', { scope: './nonaga' })
+            .catch(() => {
+                /* ignore SW registration errors */
+            });
+    });
+}

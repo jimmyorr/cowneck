@@ -19,6 +19,7 @@ const auditedFiles = [
     'games/sketch-pup.test.js',
     'games/nonaga-logic.js',
     'games/nonaga.js',
+    'games/nonaga-sw.js',
     'games/nonaga.test.js',
     'eslint.config.mjs',
     'playwright.config.mjs',
@@ -96,6 +97,22 @@ export default [
         },
     },
     {
+        files: ['games/nonaga-sw.js'],
+        languageOptions: {
+            ecmaVersion: 'latest',
+            sourceType: 'script',
+            globals: {
+                ...globals.serviceworker,
+            },
+        },
+        rules: {
+            'eqeqeq': ['error', 'always'],
+            'no-redeclare': ['error', { builtinGlobals: false }],
+            'no-undef': 'error',
+            'no-unused-vars': ['error', { vars: 'all', args: 'none', caughtErrors: 'all' }],
+        },
+    },
+    {
         ignores: [
             'games/*.js',
             '!games/donut-chef-logic.js',
@@ -104,6 +121,7 @@ export default [
             '!games/sketch-pup.test.js',
             '!games/nonaga-logic.js',
             '!games/nonaga.js',
+            '!games/nonaga-sw.js',
             '!games/nonaga.test.js',
             'games/high-society/**',
             'node_modules/',

@@ -1,0 +1,31 @@
+{
+  "id": "/games/nonaga.html",
+  "name": "Nonaga",
+  "short_name": "Nonaga",
+  "description": "Hexagonal strategy board game. Slide your pieces and shift the board edges to connect three in a row.",
+  "start_url": "./nonaga.html",
+  "scope": "./nonaga",
+  "display": "standalone",
+  "background_color": "#f5f5f4",
+  "theme_color": "#f5f5f4",
+  "icons": [
+    {
+      "src": "./assets/nonaga-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/nonaga-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/nonaga-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
