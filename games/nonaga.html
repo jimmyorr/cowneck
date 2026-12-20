@@ -13,11 +13,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Nonaga - Hexagonal Strategy Game</title>
+    <meta name="theme-color" content="#f5f5f4">
     <!-- sync-start:metadata -->
     <meta name="description" content="A classic, brain-bending hexagonal strategy board game. Slide your pieces and shift the map borders dynamically to block and win.">
     <link rel="canonical" href="https://cowneck.com/games/nonaga.html">
     <link rel="icon" type="image/x-icon" href="/favicon.ico">
-    <meta name="theme-color" content="#080d1a">
 
     <!-- Link previews (Open Graph & Twitter/X) -->
     <meta property="og:type" content="website">
@@ -59,104 +59,376 @@
 }
     </script>
     <!-- sync-end:metadata -->
-    
-    <!-- Preload app source and core ESM dependencies to avoid sequential waterfall -->
-    <link rel="preload" href="nonaga.js" as="fetch" crossorigin>
-    <link rel="modulepreload" href="https://esm.sh/react@18.2.0">
-    <link rel="modulepreload" href="https://esm.sh/react-dom@18.2.0/client">
-    <link rel="modulepreload" href="https://esm.sh/lucide-react@0.263.1?external=react">
 
-    <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;700;800&display=swap" rel="stylesheet">
-    
-    <!-- Tailwind for styling -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                        display: ['Outfit', 'sans-serif'],
-                    },
-                    colors: {
-                        stone: {
-                            50: '#fafaf9',
-                            100: '#f5f5f4',
-                            200: '#e7e5e4',
-                            300: '#d6d3d1',
-                            400: '#a8a29e',
-                            500: '#78716c',
-                            600: '#57534e',
-                            700: '#44403c',
-                            800: '#292524',
-                            900: '#1c1917',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
-
-    <!-- React and Dependencies via Import Map -->
-    <script type="importmap">
-    {
-      "imports": {
-        "react": "https://esm.sh/react@18.2.0",
-        "react/jsx-runtime": "https://esm.sh/react@18.2.0/jsx-runtime",
-        "react-dom": "https://esm.sh/react-dom@18.2.0",
-        "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
-        "lucide-react": "https://esm.sh/lucide-react@0.263.1?external=react"
-      }
-    }
-    </script>
-    
-    <!-- Babel Standalone to compile JSX in nonaga.js on the fly -->
-    <script src="https://unpkg.com/@babel/standalone@7.29.14/babel.min.js"></script>
-    
     <style>
+        :root {
+            --bg: #f5f5f4;
+            --surface: #ffffff;
+            --surface-soft: #fafaf9;
+            --surface-well: #eceae6;
+            --ink: #1c1917;
+            --ink-secondary: #57534e;
+            --ink-muted: #78716c;
+            --border: #e7e5e4;
+            --border-strong: #d6d3d1;
+            --red: #dc2626;
+            --amber-bg: #fef3c7;
+            --amber-ink: #92400e;
+            --blue: #2563eb;
+            --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+        }
+
+        html,
         body {
-            background-color: #f5f5f4; /* stone-100 */
-            color: #1c1917; /* stone-900 */
             margin: 0;
             padding: 0;
+            height: 100dvh;
+            background-color: var(--bg);
+            color: var(--ink);
+            font-family: var(--font);
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
             -webkit-tap-highlight-color: transparent;
+            overscroll-behavior: none;
+            font-variant-numeric: tabular-nums;
         }
 
-        button, a {
+        /* Solid fixed strip at y=0 so iOS 26/27 treats the top edge as opaque
+           and does not draw a progressive status-bar blur over the header. */
+        .top-bar-bg {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: max(6px, env(safe-area-inset-top));
+            background: var(--bg);
+            z-index: 40;
+            pointer-events: none;
+        }
+
+        button,
+        a {
+            font-family: inherit;
+            color: inherit;
             -webkit-tap-highlight-color: transparent;
             touch-action: manipulation;
         }
 
-        #root,
+        button {
+            cursor: pointer;
+        }
+
+        button:focus-visible,
+        a:focus-visible {
+            outline: 2px solid var(--ink);
+            outline-offset: 2px;
+        }
+
         .nonaga-shell {
-            min-height: 100vh;
-            min-height: 100dvh;
+            height: 100dvh;
+            max-width: 680px;
+            margin: 0 auto;
+            padding:
+                calc(env(safe-area-inset-top) + 6px)
+                max(8px, env(safe-area-inset-right))
+                max(8px, env(safe-area-inset-bottom))
+                max(8px, env(safe-area-inset-left));
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+            gap: 6px;
+            overflow: hidden;
         }
 
-        .safe-bottom {
-            padding-bottom: max(1rem, env(safe-area-inset-bottom));
+        /* Top bar */
+        .top-bar {
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 6px 10px;
         }
 
-        /* Smooth fade-in for the app */
-        .app-fade-in {
-            animation: fadeIn 0.45s ease-out forwards;
+        .top-bar__left {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
         }
 
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(8px); }
-            to { opacity: 1; transform: translateY(0); }
+        .back-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            text-decoration: none;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--ink-muted);
+            padding: 4px 6px;
+            margin-left: -4px;
+            border-radius: 8px;
+            white-space: nowrap;
         }
 
-        /* Smooth SVG camera & piece glides */
+        .back-link:hover {
+            color: var(--ink);
+            background: var(--surface-well);
+        }
+
+        .brand-title {
+            margin: 0;
+            font-size: 1.05rem;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            color: var(--ink);
+            white-space: nowrap;
+        }
+
+        .turn-pill {
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: var(--ink-muted);
+            background: var(--surface-well);
+            padding: 2px 7px;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+
+        .top-bar__actions {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            min-height: 32px;
+            padding: 5px 10px;
+            border-radius: 9px;
+            border: 1px solid var(--border-strong);
+            background: var(--surface);
+            color: var(--ink);
+            font-size: 0.78rem;
+            font-weight: 600;
+            line-height: 1;
+            white-space: nowrap;
+            transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+        }
+
+        .btn:hover:not(:disabled) {
+            background: var(--surface-well);
+        }
+
+        .btn:disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+        }
+
+        .btn--ghost {
+            border-color: transparent;
+            background: transparent;
+            color: var(--ink-secondary);
+        }
+
+        .btn--ghost:hover:not(:disabled) {
+            background: var(--surface-well);
+            color: var(--ink);
+        }
+
+        .btn--primary {
+            background: var(--ink);
+            border-color: var(--ink);
+            color: #ffffff;
+        }
+
+        .btn--primary:hover:not(:disabled) {
+            background: #292524;
+        }
+
+        .btn--icon {
+            min-width: 32px;
+            padding: 5px 7px;
+        }
+
+        /* Controls bar */
+        .controls-bar {
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 4px 6px;
+        }
+
+        .seg-group {
+            display: inline-flex;
+            align-items: center;
+            background: var(--surface-well);
+            padding: 2px;
+            border-radius: 9px;
+            gap: 2px;
+        }
+
+        .seg-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            min-height: 28px;
+            padding: 4px 9px;
+            border: none;
+            border-radius: 7px;
+            background: transparent;
+            color: var(--ink-muted);
+            font-size: 0.75rem;
+            font-weight: 600;
+            white-space: nowrap;
+            transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+        }
+
+        .seg-btn:hover {
+            color: var(--ink);
+        }
+
+        .seg-btn.is-active {
+            background: var(--surface);
+            color: var(--ink);
+            box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08);
+        }
+
+        .dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .dot--red {
+            background: var(--red);
+        }
+
+        .dot--black {
+            background: var(--ink);
+        }
+
+        .mode-note {
+            font-size: 0.76rem;
+            font-weight: 500;
+            color: var(--ink-muted);
+            padding: 0 6px;
+            white-space: nowrap;
+        }
+
+        /* Status bar */
+        .status-bar {
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 6px 10px;
+            min-height: 36px;
+        }
+
+        .status-bar.is-notice {
+            background: #fffbeb;
+            border-color: #fde68a;
+        }
+
+        .status-bar__left {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            min-width: 0;
+            flex: 1;
+        }
+
+        .step-badge {
+            font-size: 0.68rem;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 999px;
+            background: var(--surface-well);
+            color: var(--ink-secondary);
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .step-badge--disc {
+            background: var(--amber-bg);
+            color: var(--amber-ink);
+        }
+
+        .status-text {
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: var(--ink-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .status-bar.is-notice .status-text {
+            color: var(--amber-ink);
+        }
+
+        /* Board stage */
+        .board-stage {
+            min-height: 0;
+            min-width: 0;
+            position: relative;
+            background: radial-gradient(circle at 50% 45%, #ffffff 0%, #f5f3ef 100%);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        .board-svg {
+            width: 100%;
+            height: 100%;
+            max-width: 100%;
+            max-height: 100%;
+            display: block;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        /* Smooth SVG camera, wooden disc, and token glides */
         .board-camera {
             transform-box: view-box;
             transform-origin: 50% 50%;
             transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .disc-piece {
+            transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
         }
 
         .token-piece {
@@ -174,21 +446,6 @@
             transform: scale(1.22);
         }
 
-        @media (hover: hover) and (pointer: fine) {
-            .target-hit-group:hover .target-dot-visual {
-                transform: scale(1.25);
-            }
-            .token-piece:hover .token-hover-ring {
-                opacity: 1;
-            }
-            .disc-movable:hover .disc-movable-fill {
-                fill-opacity: 0.6;
-            }
-            .ghost-hit:hover .ghost-poly {
-                fill-opacity: 0.65;
-            }
-        }
-
         .svg-interactive {
             -webkit-tap-highlight-color: transparent;
         }
@@ -201,9 +458,49 @@
             opacity: 1;
         }
 
+        .cursor-pointer {
+            cursor: pointer;
+        }
+
+        .cursor-not-allowed {
+            cursor: not-allowed;
+        }
+
+        .pointer-events-none {
+            pointer-events: none;
+        }
+
+        .token-hover-ring {
+            opacity: 0;
+            transition: opacity 150ms ease;
+        }
+
+        .disc-movable-fill {
+            transition: fill-opacity 150ms ease;
+        }
+
+        .ghost-poly {
+            transition: fill-opacity 150ms ease;
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            .target-hit-group:hover .target-dot-visual {
+                transform: scale(1.25);
+            }
+            .token-piece.is-selectable:hover .token-hover-ring {
+                opacity: 1;
+            }
+            .disc-piece.is-movable:hover .disc-movable-fill {
+                fill-opacity: 0.62;
+            }
+            .ghost-hit:hover .ghost-poly {
+                fill-opacity: 0.65;
+            }
+        }
+
         @keyframes winPulse {
             0%, 100% { opacity: 0.45; }
-            50% { opacity: 0.9; }
+            50% { opacity: 0.92; }
         }
 
         .win-pulse {
@@ -211,148 +508,360 @@
         }
 
         @media (prefers-reduced-motion: reduce) {
-            .app-fade-in,
             .win-pulse {
                 animation: none !important;
             }
             .board-camera,
+            .disc-piece,
             .token-piece,
             .target-dot-visual {
                 transition: none !important;
             }
         }
 
-        /* Loader */
-        .loader {
-            width: 44px;
-            height: 44px;
-            border: 3px solid #d6d3d1;
-            border-radius: 50%;
-            display: inline-block;
-            position: relative;
-            box-sizing: border-box;
-            animation: rotation 1s linear infinite;
-        }
-        .loader::after {
-            content: '';  
-            box-sizing: border-box;
+        /* Game over overlay pill */
+        .gameover-pill {
             position: absolute;
-            left: 50%;
-            top: 50%;
-            transform: translate(-50%, -50%);
-            width: 36px;
-            height: 36px;
+            bottom: 12px;
+            left: 12px;
+            right: 12px;
+            margin: 0 auto;
+            max-width: 440px;
+            background: rgba(255, 255, 255, 0.96);
+            border: 1px solid var(--border-strong);
+            border-radius: 14px;
+            padding: 10px 12px;
+            box-shadow: 0 10px 28px rgba(28, 25, 23, 0.14);
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .gameover-pill__title {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 0.88rem;
+            font-weight: 700;
+            color: var(--ink);
+        }
+
+        .gameover-pill__actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* Legend footer */
+        .legend-bar {
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            font-size: 0.74rem;
+            font-weight: 500;
+            color: var(--ink-secondary);
+            padding: 2px 4px;
+            white-space: nowrap;
+        }
+
+        .legend-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .pin-swatch {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 15px;
+            height: 15px;
             border-radius: 50%;
-            border: 3px solid transparent;
-            border-bottom-color: #1c1917;
+            background: #fef3c7;
+            border: 1px solid rgba(146, 64, 14, 0.45);
         }
 
-        @keyframes rotation {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
+        /* Rules modal */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 60;
+            background: rgba(28, 25, 23, 0.44);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
         }
 
-        .board-surface {
-            background: radial-gradient(circle at 50% 45%, #ffffff 0%, #f5f3ef 100%);
-            max-height: min(540px, calc(100vh - 24px));
-            max-height: min(540px, calc(100dvh - 24px));
-            touch-action: manipulation;
+        .modal-card {
+            width: 100%;
+            max-width: 440px;
+            max-height: 88dvh;
+            overflow-y: auto;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 18px 20px;
+            box-shadow: 0 18px 42px rgba(0, 0, 0, 0.18);
+        }
+
+        .modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .modal-title {
+            margin: 0;
+            font-size: 1.05rem;
+            font-weight: 800;
+            color: var(--ink);
+        }
+
+        .rules-body {
+            font-size: 0.84rem;
+            line-height: 1.5;
+            color: var(--ink-secondary);
+        }
+
+        .rules-body p {
+            margin: 0 0 10px;
+        }
+
+        .rules-body ul {
+            margin: 0 0 10px;
+            padding-left: 18px;
+        }
+
+        .rules-body li {
+            margin-bottom: 6px;
+        }
+
+        .rules-note {
+            font-size: 0.76rem;
+            color: var(--ink-muted);
+            margin-bottom: 0;
+        }
+
+        .modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 14px;
+        }
+
+        .is-hidden {
+            display: none !important;
+        }
+
+        /* Mobile compact adjustments (zero scroll down to 360x640) */
+        @media (max-width: 520px) {
+            .nonaga-shell {
+                padding:
+                    calc(env(safe-area-inset-top) + 5px)
+                    max(6px, env(safe-area-inset-right))
+                    max(6px, env(safe-area-inset-bottom))
+                    max(6px, env(safe-area-inset-left));
+                gap: 5px;
+            }
+
+            .top-bar {
+                padding: 4px 8px;
+            }
+
+            .back-link__text,
+            .btn-label-desktop,
+            .side-long {
+                display: none;
+            }
+
+            .brand-title {
+                font-size: 0.96rem;
+            }
+
+            .turn-pill {
+                font-size: 0.68rem;
+                padding: 2px 6px;
+            }
+
+            .btn {
+                min-height: 30px;
+                padding: 4px 8px;
+                font-size: 0.74rem;
+            }
+
+            .btn--icon {
+                min-width: 30px;
+                padding: 4px 6px;
+            }
+
+            .controls-bar {
+                padding: 3px 4px;
+                gap: 4px;
+            }
+
+            .seg-btn {
+                min-height: 26px;
+                padding: 3px 6px;
+                font-size: 0.7rem;
+                gap: 3px;
+            }
+
+            .status-bar {
+                padding: 5px 8px;
+                min-height: 32px;
+            }
+
+            .status-text {
+                font-size: 0.75rem;
+            }
+
+            .board-stage {
+                border-radius: 16px;
+                padding: 4px;
+            }
+
+            .legend-bar {
+                gap: 10px;
+                font-size: 0.7rem;
+            }
         }
     </style>
 </head>
 <body>
-    <div id="root">
-        <!-- Initial Splash / Loader -->
-        <div class="flex flex-col items-center justify-center min-h-screen gap-6 bg-stone-100 px-4">
-            <div class="loader" aria-hidden="true"></div>
-            <div class="flex flex-col items-center gap-2 text-center">
-                <h1 class="text-3xl font-display font-extrabold tracking-tight text-stone-900">Nonaga</h1>
-                <p class="text-sm font-medium text-stone-500 animate-pulse">Preparing board...</p>
+    <div class="top-bar-bg" aria-hidden="true"></div>
+    <div id="root" class="nonaga-shell">
+        <header class="top-bar">
+            <div class="top-bar__left">
+                <a id="link-back-games" href="index.html" class="back-link" aria-label="Back to games">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+                    <span class="back-link__text">Games</span>
+                </a>
+                <h1 class="brand-title">Nonaga</h1>
+                <span id="turn-pill" class="turn-pill">Turn 1</span>
             </div>
-            <a href="index.html" class="text-xs font-medium text-stone-400 hover:text-stone-700 transition-colors">
-                ← Back to games
-            </a>
+            <div class="top-bar__actions">
+                <button id="btn-undo" type="button" class="btn btn--ghost btn--icon" title="Undo move (Ctrl+Z)" aria-label="Undo move" disabled>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    <span class="btn-label-desktop">Undo</span>
+                </button>
+                <button id="btn-rules" type="button" class="btn btn--ghost btn--icon" aria-expanded="false" aria-controls="nonaga-rules-modal" title="How to play" aria-label="How to play">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                </button>
+                <button id="btn-restart" type="button" class="btn btn--primary">New</button>
+            </div>
+        </header>
+
+        <div class="controls-bar">
+            <div class="seg-group" role="group" aria-label="Game mode">
+                <button id="mode-ai" type="button" class="seg-btn is-active" data-mode="ai">AI</button>
+                <button id="mode-2p" type="button" class="seg-btn" data-mode="2p">2P</button>
+            </div>
+
+            <div id="ai-side-group" class="seg-group" role="group" aria-label="Player color">
+                <button id="side-p1" type="button" class="seg-btn is-active" data-side="p1" aria-label="Play as Red (1st)">
+                    <span class="dot dot--red" aria-hidden="true"></span>
+                    <span>1st<span class="side-long"> · Red</span></span>
+                </button>
+                <button id="side-p2" type="button" class="seg-btn" data-side="p2" aria-label="Play as Black (2nd)">
+                    <span class="dot dot--black" aria-hidden="true"></span>
+                    <span>2nd<span class="side-long"> · Black</span></span>
+                </button>
+            </div>
+
+            <div id="ai-diff-group" class="seg-group" role="group" aria-label="AI difficulty">
+                <button id="diff-casual" type="button" class="seg-btn" data-diff="casual">Casual</button>
+                <button id="diff-tactical" type="button" class="seg-btn is-active" data-diff="tactical">Tactical</button>
+                <button id="diff-master" type="button" class="seg-btn" data-diff="master">Master</button>
+            </div>
+
+            <span id="mode-2p-note" class="mode-note is-hidden">Pass &amp; play · Red moves first</span>
+        </div>
+
+        <div id="status-bar" class="status-bar" role="status" aria-live="polite">
+            <div class="status-bar__left">
+                <span id="status-dot" class="dot dot--red" aria-hidden="true"></span>
+                <span id="step-badge" class="step-badge">1/2</span>
+                <span id="status-text" class="status-text">Select a red token to slide.</span>
+            </div>
+            <button id="btn-show-result" type="button" class="btn btn--primary is-hidden">Result</button>
+        </div>
+
+        <main id="board-stage" class="board-stage" aria-label="Nonaga board">
+            <svg id="board-svg" class="board-svg" viewBox="-185 -185 370 370" role="group" aria-label="Nonaga hexagonal board">
+                <g id="board-camera" class="board-camera">
+                    <g id="layer-origin"></g>
+                    <g id="layer-discs"></g>
+                    <g id="layer-ghosts"></g>
+                    <g id="layer-trails"></g>
+                    <g id="layer-rays"></g>
+                    <g id="layer-win"></g>
+                    <g id="layer-tokens"></g>
+                    <g id="layer-targets"></g>
+                </g>
+            </svg>
+
+            <div id="gameover-pill" class="gameover-pill is-hidden" role="region" aria-label="Game result">
+                <div class="gameover-pill__title">
+                    <span id="gameover-dot" class="dot dot--red" aria-hidden="true"></span>
+                    <span id="gameover-title">Victory!</span>
+                </div>
+                <div class="gameover-pill__actions">
+                    <button id="btn-view-board" type="button" class="btn btn--ghost">View board</button>
+                    <button id="btn-gameover-undo" type="button" class="btn">Undo</button>
+                    <button id="btn-play-again" type="button" class="btn btn--primary">Play again</button>
+                </div>
+            </div>
+        </main>
+
+        <footer class="legend-bar" aria-label="Board legend">
+            <span class="legend-item">
+                <span class="dot dot--red" aria-hidden="true"></span>
+                <span id="legend-p1">Red (you)</span>
+            </span>
+            <span class="legend-item">
+                <span class="dot dot--black" aria-hidden="true"></span>
+                <span id="legend-p2">Black (AI)</span>
+            </span>
+            <span class="legend-item">
+                <span class="pin-swatch" aria-hidden="true">
+                    <svg width="9" height="9" viewBox="0 0 12 12" fill="none">
+                        <rect x="2.5" y="5.2" width="7" height="5.2" rx="1.2" fill="#78350f"/>
+                        <path d="M4 5.2V3.8a2 2 0 0 1 4 0v1.4" stroke="#78350f" stroke-width="1.4" stroke-linecap="round"/>
+                    </svg>
+                </span>
+                <span>Pinned</span>
+            </span>
+        </footer>
+    </div>
+
+    <div id="nonaga-rules-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="rules-title" data-backdrop-dismiss="true">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2 id="rules-title" class="modal-title">How to play Nonaga</h2>
+                <button id="btn-rules-close" type="button" class="btn btn--ghost btn--icon" aria-label="Close rules">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="rules-body">
+                <p><strong>Goal:</strong> Connect all 3 of your tokens on adjacent discs (in a line, angle, or triangle).</p>
+                <ul>
+                    <li><strong>Step 1 — Slide a token:</strong> Slide one of your tokens straight across discs until it hits the board edge or stops right before another token.</li>
+                    <li><strong>Step 2 — Relocate a disc:</strong> Pick an empty outer disc that can slide free without splitting the board, and place it in a new spot touching at least 2 discs.</li>
+                </ul>
+                <p class="rules-note">Pin rule: You cannot move the disc placed on the previous turn. Shortcuts: Esc cancels selection, Ctrl/Cmd+Z undoes.</p>
+            </div>
+            <div class="modal-footer">
+                <button id="btn-rules-done" type="button" class="btn btn--primary">Done</button>
+            </div>
         </div>
     </div>
 
-    <!-- Native ESM bootstrapper (avoids compiling the loader itself with Babel) -->
-    <script type="module">
-        import React from 'react';
-        import { createRoot } from 'react-dom/client';
-
-        async function mountApp() {
-            const rootElement = document.getElementById('root');
-
-            try {
-                const response = await fetch('nonaga.js');
-                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-                const source = await response.text();
-
-                const result = window.Babel.transform(source, {
-                    presets: ['react'],
-                    sourceMaps: false,
-                    compact: false
-                });
-
-                if (!result || !result.code) throw new Error('Failed to transform nonaga.js');
-
-                const blob = new Blob([result.code], { type: 'application/javascript' });
-                const moduleUrl = URL.createObjectURL(blob);
-
-                let App;
-                try {
-                    const mod = await import(moduleUrl);
-                    App = mod.default;
-                } finally {
-                    URL.revokeObjectURL(moduleUrl);
-                }
-
-                if (!App) {
-                    throw new Error("nonaga.js does not have a default export. Ensure it exports a default App component.");
-                }
-
-                const root = createRoot(rootElement);
-                root.render(
-                    React.createElement(
-                        'div',
-                        { className: 'app-fade-in min-h-screen' },
-                        React.createElement(App)
-                    )
-                );
-            } catch (error) {
-                console.error('Nonaga initialization error:', error);
-                rootElement.innerHTML = `
-                    <div class="min-h-screen flex items-center justify-center p-6 bg-stone-100">
-                        <div class="max-w-md w-full bg-white p-8 rounded-3xl shadow-xl border border-red-100 flex flex-col items-center text-center gap-4">
-                            <div class="w-16 h-16 bg-red-50 text-red-500 rounded-full flex items-center justify-center mb-1">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                            </div>
-                            <h2 class="text-2xl font-display font-bold text-stone-900">Failed to load Nonaga</h2>
-                            <p class="text-stone-600 text-sm leading-relaxed">
-                                An error occurred while loading the game script. Ensure <strong>nonaga.js</strong> is available in the same directory.
-                            </p>
-                            <div class="w-full p-4 bg-stone-50 rounded-xl text-left overflow-auto max-h-32">
-                                <code id="nonaga-error-msg" class="text-xs text-red-600 font-mono"></code>
-                            </div>
-                            <div class="flex items-center gap-3 mt-2">
-                                <a href="index.html" class="px-4 py-2 text-stone-600 hover:text-stone-900 text-sm font-semibold transition-colors">
-                                    ← Back to games
-                                </a>
-                                <button id="nonaga-retry-btn" type="button" class="px-6 py-2 bg-stone-900 text-white rounded-xl text-sm font-semibold hover:bg-stone-800 transition-colors">
-                                    Try again
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                `;
-                const msgEl = document.getElementById('nonaga-error-msg');
-                if (msgEl) msgEl.textContent = error && error.message ? error.message : String(error);
-                const retryBtn = document.getElementById('nonaga-retry-btn');
-                if (retryBtn) retryBtn.addEventListener('click', () => window.location.reload());
-            }
-        }
-
-        mountApp();
-    </script>
+    <script type="module" src="nonaga.js"></script>
 </body>
 </html>

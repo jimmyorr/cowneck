@@ -8,6 +8,7 @@ const auditedHtmlFiles = [
     'games/donut-chef.html',
     'games/shore-road.html',
     'games/sketch-pup.html',
+    'games/nonaga.html',
 ];
 
 const auditedFiles = [
@@ -16,6 +17,9 @@ const auditedFiles = [
     'games/donut-chef.test.js',
     'games/sketch-pup-tutorials.js',
     'games/sketch-pup.test.js',
+    'games/nonaga-logic.js',
+    'games/nonaga.js',
+    'games/nonaga.test.js',
     'eslint.config.mjs',
     'playwright.config.mjs',
     'tests/**/*.{js,mjs}',
@@ -68,7 +72,14 @@ export default [
         },
     },
     {
-        files: ['eslint.config.mjs', 'playwright.config.mjs', 'tests/**/*.{js,mjs}'],
+        files: [
+            'games/nonaga-logic.js',
+            'games/nonaga.js',
+            'games/nonaga.test.js',
+            'eslint.config.mjs',
+            'playwright.config.mjs',
+            'tests/**/*.{js,mjs}',
+        ],
         languageOptions: {
             ecmaVersion: 'latest',
             sourceType: 'module',
@@ -91,6 +102,9 @@ export default [
             '!games/donut-chef.test.js',
             '!games/sketch-pup-tutorials.js',
             '!games/sketch-pup.test.js',
+            '!games/nonaga-logic.js',
+            '!games/nonaga.js',
+            '!games/nonaga.test.js',
             'games/high-society/**',
             'node_modules/',
             'playwright-report/',

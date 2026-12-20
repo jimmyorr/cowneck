@@ -135,7 +135,6 @@ test('All Babel HTML pages pin @babel/standalone@7.29.14', () => {
         path.join(gamesDir, 'hacker_sim.html'),
         path.join(gamesDir, 'headline_hijack.html'),
         path.join(gamesDir, 'high-flyers.html'),
-        path.join(gamesDir, 'nonaga.html'),
         path.join(gamesDir, 'react_template.html'),
         path.join(gamesDir, 'high-society', 'index.html')
     ];
