@@ -335,6 +335,35 @@ export const computeBoardCamera = (discsArray, extraCoords = []) => {
     return { cx, cy, scale };
 };
 
+export const MIN_VIEWPORT_ZOOM = 1;
+export const MAX_VIEWPORT_ZOOM = 2.8;
+const VIEWPORT_PAN_MARGIN = 45;
+
+export const clampViewport = (zoom, panX, panY) => {
+    const z = Math.min(MAX_VIEWPORT_ZOOM, Math.max(MIN_VIEWPORT_ZOOM, zoom));
+    if (z <= MIN_VIEWPORT_ZOOM + 0.001) {
+        return { zoom: MIN_VIEWPORT_ZOOM, panX: 0, panY: 0 };
+    }
+    const maxPan = VIEWBOX_HALF * (z - 1) + VIEWPORT_PAN_MARGIN;
+    return {
+        zoom: z,
+        panX: Math.min(maxPan, Math.max(-maxPan, panX)),
+        panY: Math.min(maxPan, Math.max(-maxPan, panY)),
+    };
+};
+
+export const zoomViewportAt = (vp, nextZoom, focalX, focalY, panDeltaX = 0, panDeltaY = 0) => {
+    const z = Math.min(MAX_VIEWPORT_ZOOM, Math.max(MIN_VIEWPORT_ZOOM, nextZoom));
+    const boardX = (focalX - vp.panX) / vp.zoom;
+    const boardY = (focalY - vp.panY) / vp.zoom;
+    const nextPanX = focalX + panDeltaX - z * boardX;
+    const nextPanY = focalY + panDeltaY - z * boardY;
+    return clampViewport(z, nextPanX, nextPanY);
+};
+
+export const panViewport = (vp, deltaX, deltaY) =>
+    clampViewport(vp.zoom, vp.panX + deltaX, vp.panY + deltaY);
+
 // --- AI Evaluation & Search ---
 
 const analyzeOneSlide = (sideTokens, discSet, occupiedSet) => {

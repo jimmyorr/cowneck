@@ -18,6 +18,11 @@ import {
     getWinningConnection,
     checkWin,
     computeBoardCamera,
+    MIN_VIEWPORT_ZOOM,
+    MAX_VIEWPORT_ZOOM,
+    clampViewport,
+    zoomViewportAt,
+    panViewport,
     chooseAIMove,
 } from './nonaga-logic.js';
 
@@ -135,6 +140,26 @@ describe('Nonaga camera framing', () => {
             assert.ok(Math.abs(sx) + margin <= VIEWBOX_HALF + 0.5, `x out of bounds for ${coord}`);
             assert.ok(Math.abs(sy) + margin <= VIEWBOX_HALF + 0.5, `y out of bounds for ${coord}`);
         }
+    });
+
+    it('keeps focal point anchored while zooming and resets pan cleanly at 1x', () => {
+        const start = { zoom: 1, panX: 0, panY: 0 };
+        const zoomed = zoomViewportAt(start, 2, 50, -30);
+        assert.equal(zoomed.zoom, 2);
+        assert.equal(zoomed.panX, -50);
+        assert.equal(zoomed.panY, 30);
+
+        const panned = panViewport(zoomed, 20, -15);
+        assert.equal(panned.panX, -30);
+        assert.equal(panned.panY, 15);
+
+        const clampedOut = zoomViewportAt(panned, 0.5, 0, 0);
+        assert.deepEqual(clampedOut, { zoom: MIN_VIEWPORT_ZOOM, panX: 0, panY: 0 });
+
+        const clampedIn = clampViewport(99, 5000, -5000);
+        assert.equal(clampedIn.zoom, MAX_VIEWPORT_ZOOM);
+        assert.ok(clampedIn.panX < 5000 && clampedIn.panX > 0);
+        assert.ok(clampedIn.panY > -5000 && clampedIn.panY < 0);
     });
 });
 

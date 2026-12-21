@@ -12,7 +12,11 @@ import {
     hasAnyTokenMove,
     getWinningConnection,
     checkWin,
+    VIEWBOX_SIZE,
+    MIN_VIEWPORT_ZOOM,
     computeBoardCamera,
+    zoomViewportAt,
+    panViewport,
     chooseAIMove,
 } from './nonaga-logic.js';
 
@@ -169,7 +173,9 @@ const els = {
     btnShowResult: document.getElementById('btn-show-result'),
     boardStage: document.getElementById('board-stage'),
     boardSvg: document.getElementById('board-svg'),
+    boardViewport: document.getElementById('board-viewport'),
     boardCamera: document.getElementById('board-camera'),
+    btnResetView: document.getElementById('btn-reset-view'),
     layerOrigin: document.getElementById('layer-origin'),
     layerDiscs: document.getElementById('layer-discs'),
     layerGhosts: document.getElementById('layer-ghosts'),
@@ -357,6 +363,7 @@ function advanceToPlayer(nextSide) {
 function startNewGame(nextMode = state.gameMode, nextHumanSide = state.humanSide) {
     sessionId += 1;
     clearPendingTimers();
+    resetViewport();
     state = createFreshState(nextMode, state.difficulty, nextHumanSide);
     render();
     maybeScheduleAI();
@@ -1181,9 +1188,26 @@ function bindEvents() {
         });
     }
 
+    // Reset board zoom button
+    els.btnResetView.addEventListener('click', (e) => {
+        e.stopPropagation();
+        resetViewport();
+    });
+
+    // Board-only pinch-to-zoom & pan (keeps page chrome locked)
+    els.boardStage.addEventListener('pointerdown', handleBoardPointerDown);
+    window.addEventListener('pointermove', handleBoardPointerMove);
+    window.addEventListener('pointerup', handleBoardPointerUp);
+    window.addEventListener('pointercancel', handleBoardPointerUp);
+    els.boardStage.addEventListener('wheel', handleBoardWheel, { passive: false });
+
     // Delegated SVG click handling
     els.boardStage.addEventListener('click', (e) => {
-        if (e.target.closest('#gameover-pill')) return;
+        if (e.target.closest('#gameover-pill, #btn-reset-view')) return;
+        if (performance.now() < suppressClickUntil) {
+            suppressClickUntil = 0;
+            return;
+        }
 
         const targetEl = e.target.closest('[data-target-coord]');
         if (targetEl) {
@@ -1243,15 +1267,203 @@ function bindEvents() {
                 state.selectedItem = null;
                 state.step = 'disc_select';
                 render();
+            } else if (viewport.zoom > MIN_VIEWPORT_ZOOM + 0.02) {
+                resetViewport();
             }
         }
     });
+}
+
+// --- Board Viewport (Pinch-to-Zoom & Pan) ---
+
+const PAN_DRAG_THRESHOLD_PX = 8;
+let viewport = { zoom: MIN_VIEWPORT_ZOOM, panX: 0, panY: 0 };
+const activePointers = new Map();
+let gestureMode = 'idle';
+let panStart = null;
+let pinchPrev = null;
+let suppressClickUntil = 0;
+let wheelSettleTimer = null;
+
+function clientToSvg(clientX, clientY) {
+    const rect = els.boardSvg.getBoundingClientRect();
+    const minDim = Math.min(rect.width, rect.height);
+    if (!minDim) return { x: 0, y: 0 };
+    const scale = VIEWBOX_SIZE / minDim;
+    return {
+        x: (clientX - (rect.left + rect.width / 2)) * scale,
+        y: (clientY - (rect.top + rect.height / 2)) * scale,
+    };
+}
+
+function clientDeltaToSvg(dx, dy) {
+    const rect = els.boardSvg.getBoundingClientRect();
+    const minDim = Math.min(rect.width, rect.height);
+    if (!minDim) return { dx: 0, dy: 0 };
+    const scale = VIEWBOX_SIZE / minDim;
+    return { dx: dx * scale, dy: dy * scale };
+}
+
+function applyViewport(isDragging = false) {
+    els.boardViewport.classList.toggle('is-dragging', isDragging);
+    els.boardViewport.style.transform =
+        `translate(${viewport.panX.toFixed(2)}px, ${viewport.panY.toFixed(2)}px) scale(${viewport.zoom.toFixed(4)})`;
+    const isZoomed = viewport.zoom > MIN_VIEWPORT_ZOOM + 0.02;
+    els.boardStage.classList.toggle('is-zoomed', isZoomed);
+    els.boardStage.classList.toggle('is-panning', isDragging && gestureMode === 'pan');
+    els.btnResetView.classList.toggle('is-hidden', !isZoomed);
+}
+
+function resetViewport() {
+    viewport = { zoom: MIN_VIEWPORT_ZOOM, panX: 0, panY: 0 };
+    applyViewport(false);
+}
+
+function handleBoardPointerDown(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('#gameover-pill, #btn-reset-view')) return;
+
+    if (activePointers.size === 0) {
+        suppressClickUntil = 0;
+    }
+
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size === 1) {
+        gestureMode = 'idle';
+        panStart = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            lastX: e.clientX,
+            lastY: e.clientY,
+        };
+        pinchPrev = null;
+    } else if (activePointers.size === 2) {
+        gestureMode = 'pinch';
+        panStart = null;
+        const pts = Array.from(activePointers.values());
+        pinchPrev = {
+            dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
+            midX: (pts[0].x + pts[1].x) / 2,
+            midY: (pts[0].y + pts[1].y) / 2,
+        };
+        suppressClickUntil = performance.now() + 400;
+        applyViewport(true);
+    }
+}
+
+function handleBoardPointerMove(e) {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size >= 2) {
+        const pts = Array.from(activePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const midX = (pts[0].x + pts[1].x) / 2;
+        const midY = (pts[0].y + pts[1].y) / 2;
+
+        if (pinchPrev && pinchPrev.dist > 8 && dist > 8) {
+            const prevFocal = clientToSvg(pinchPrev.midX, pinchPrev.midY);
+            const nextFocal = clientToSvg(midX, midY);
+            const nextZoom = viewport.zoom * (dist / pinchPrev.dist);
+            viewport = zoomViewportAt(
+                viewport,
+                nextZoom,
+                prevFocal.x,
+                prevFocal.y,
+                nextFocal.x - prevFocal.x,
+                nextFocal.y - prevFocal.y
+            );
+            applyViewport(true);
+        }
+
+        pinchPrev = { dist, midX, midY };
+        suppressClickUntil = performance.now() + 400;
+        return;
+    }
+
+    if (activePointers.size === 1 && panStart && panStart.pointerId === e.pointerId) {
+        if (viewport.zoom <= MIN_VIEWPORT_ZOOM + 0.01) return;
+
+        if (gestureMode !== 'pan') {
+            if (Math.hypot(e.clientX - panStart.startX, e.clientY - panStart.startY) < PAN_DRAG_THRESHOLD_PX) {
+                return;
+            }
+            gestureMode = 'pan';
+            panStart.lastX = e.clientX;
+            panStart.lastY = e.clientY;
+        }
+
+        const { dx, dy } = clientDeltaToSvg(e.clientX - panStart.lastX, e.clientY - panStart.lastY);
+        panStart.lastX = e.clientX;
+        panStart.lastY = e.clientY;
+        viewport = panViewport(viewport, dx, dy);
+        applyViewport(true);
+        suppressClickUntil = performance.now() + 400;
+    }
+}
+
+function handleBoardPointerUp(e) {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.delete(e.pointerId);
+
+    if (activePointers.size === 1) {
+        const [[remId, remPos]] = activePointers.entries();
+        gestureMode = viewport.zoom > MIN_VIEWPORT_ZOOM + 0.01 ? 'pan' : 'idle';
+        panStart = {
+            pointerId: remId,
+            startX: remPos.x,
+            startY: remPos.y,
+            lastX: remPos.x,
+            lastY: remPos.y,
+        };
+        pinchPrev = null;
+        suppressClickUntil = performance.now() + 400;
+        return;
+    }
+
+    if (activePointers.size === 0) {
+        if (gestureMode === 'pinch' || gestureMode === 'pan') {
+            suppressClickUntil = performance.now() + 400;
+        }
+        gestureMode = 'idle';
+        panStart = null;
+        pinchPrev = null;
+
+        if (viewport.zoom < MIN_VIEWPORT_ZOOM + 0.04) {
+            resetViewport();
+        } else {
+            applyViewport(false);
+        }
+    }
+}
+
+function handleBoardWheel(e) {
+    e.preventDefault();
+    const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025));
+    const focal = clientToSvg(e.clientX, e.clientY);
+    viewport = zoomViewportAt(viewport, viewport.zoom * factor, focal.x, focal.y);
+    applyViewport(true);
+
+    if (wheelSettleTimer !== null) {
+        clearTimeout(wheelSettleTimer);
+    }
+    wheelSettleTimer = setTimeout(() => {
+        wheelSettleTimer = null;
+        if (viewport.zoom < MIN_VIEWPORT_ZOOM + 0.04) {
+            resetViewport();
+        } else {
+            applyViewport(false);
+        }
+    }, 140);
 }
 
 // --- Boot ---
 
 buildPersistentSvgNodes();
 bindEvents();
+applyViewport(false);
 render();
 maybeScheduleAI();
 
