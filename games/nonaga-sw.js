@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'nonaga-';
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 
 const BASE_URL = new URL('./', self.location.href);
 const HTML_URL = new URL('./nonaga.html', BASE_URL).href;
@@ -31,7 +31,16 @@ self.addEventListener('install', (event) => {
     event.waitUntil(
         caches
             .open(CACHE_NAME)
-            .then((cache) => cache.addAll(PRECACHE_URLS))
+            .then((cache) =>
+                Promise.all(
+                    PRECACHE_URLS.map(async (url) => {
+                        const res = await fetch(url, { cache: 'no-cache' });
+                        if (res && res.ok && res.type === 'basic') {
+                            await cache.put(url, res);
+                        }
+                    })
+                )
+            )
             .then(() => self.skipWaiting())
     );
 });
@@ -54,9 +63,13 @@ self.addEventListener('activate', (event) => {
 async function networkFirst(request, fallbackUrl = null) {
     const cache = await caches.open(CACHE_NAME);
     try {
-        const response = await fetch(request);
+        // Revalidate ETag against GitHub Pages max-age=600 HTTP cache
+        const response = await fetch(request.url, { cache: 'no-cache' });
         if (response && response.ok && response.type === 'basic') {
             cache.put(request, response.clone());
+            if (fallbackUrl && request.url !== fallbackUrl) {
+                cache.put(fallbackUrl, response.clone());
+            }
         }
         return response;
     } catch {

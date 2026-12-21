@@ -1483,7 +1483,14 @@ maybeScheduleAI();
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
         navigator.serviceWorker
-            .register('./nonaga-sw.js', { scope: './nonaga' })
+            .register('./nonaga-sw.js', { scope: './nonaga', updateViaCache: 'none' })
+            .then((reg) => {
+                document.addEventListener('visibilitychange', () => {
+                    if (document.visibilityState === 'visible') {
+                        reg.update().catch(() => {});
+                    }
+                });
+            })
             .catch(() => {
                 /* ignore SW registration errors */
             });
