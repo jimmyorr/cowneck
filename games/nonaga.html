@@ -20,6 +20,30 @@
     <link rel="icon" type="image/png" sizes="192x192" href="assets/nonaga-icon-192.png">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/nonaga-icon-180.png">
     <meta name="theme-color" content="#f5f5f4">
+    <script>
+        (() => {
+            let theme = 'system';
+            try {
+                const saved = localStorage.getItem('cowneck-nonaga-theme-v1');
+                if (saved === 'light' || saved === 'dark' || saved === 'system') {
+                    theme = saved;
+                }
+            } catch {
+                /* ignore storage errors */
+            }
+            const isDark =
+                theme === 'dark' ||
+                (theme !== 'light' &&
+                    Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches));
+            const root = document.documentElement;
+            root.classList.toggle('dark-mode', isDark);
+            root.classList.toggle('light-mode', !isDark);
+            const meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) {
+                meta.setAttribute('content', isDark ? '#11100f' : '#f5f5f4');
+            }
+        })();
+    </script>
     <!-- sync-start:metadata -->
     <meta name="description" content="A classic, brain-bending hexagonal strategy board game. Slide your pieces and shift the map borders dynamically to block and win.">
     <link rel="canonical" href="https://cowneck.com/games/nonaga.html">
@@ -67,6 +91,7 @@
 
     <style>
         :root {
+            color-scheme: light;
             --bg: #f5f5f4;
             --surface: #ffffff;
             --surface-soft: #fafaf9;
@@ -76,11 +101,70 @@
             --ink-muted: #78716c;
             --border: #e7e5e4;
             --border-strong: #d6d3d1;
+            --accent: #1c1917;
+            --accent-hover: #292524;
+            --accent-ink: #ffffff;
             --red: #dc2626;
+            --black-dot-bg: #1c1917;
+            --black-dot-ring: transparent;
             --amber-bg: #fef3c7;
             --amber-ink: #92400e;
+            --notice-bg: #fffbeb;
+            --notice-border: #fde68a;
             --blue: #2563eb;
+            --stage-bg: radial-gradient(circle at 50% 45%, #ffffff 0%, #f5f3ef 100%);
+            --pill-bg: rgba(255, 255, 255, 0.94);
+            --backdrop: rgba(28, 25, 23, 0.44);
+            --pin-bg: #fef3c7;
+            --pin-border: rgba(146, 64, 14, 0.45);
+            --pin-ink: #78350f;
+            --disc-fill: #e6cba8;
+            --disc-fill-movable: #f3dfb9;
+            --disc-stroke: #b88f61;
+            --disc-stroke-movable: #b45309;
+            --ghost-fill: #e6cba8;
+            --ghost-stroke: #b88f61;
+            --origin-stroke: #a8a29e;
+            --trail-black: #292524;
             --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        :root.dark-mode {
+            color-scheme: dark;
+            --bg: #11100f;
+            --surface: #1b1917;
+            --surface-soft: #161412;
+            --surface-well: #262320;
+            --ink: #f5f5f4;
+            --ink-secondary: #a8a29e;
+            --ink-muted: #8a837d;
+            --border: #2c2825;
+            --border-strong: #413c37;
+            --accent: #f5f5f4;
+            --accent-hover: #e7e5e4;
+            --accent-ink: #141210;
+            --red: #ef4444;
+            --black-dot-bg: #141210;
+            --black-dot-ring: #a8a29e;
+            --amber-bg: rgba(245, 158, 11, 0.16);
+            --amber-ink: #fbbf24;
+            --notice-bg: rgba(245, 158, 11, 0.12);
+            --notice-border: rgba(245, 158, 11, 0.34);
+            --blue: #60a5fa;
+            --stage-bg: radial-gradient(circle at 50% 45%, #23201d 0%, #161412 100%);
+            --pill-bg: rgba(27, 25, 23, 0.94);
+            --backdrop: rgba(0, 0, 0, 0.64);
+            --pin-bg: rgba(245, 158, 11, 0.18);
+            --pin-border: rgba(251, 191, 36, 0.45);
+            --pin-ink: #fbbf24;
+            --disc-fill: #cfa87b;
+            --disc-fill-movable: #e3c195;
+            --disc-stroke: #8f6b43;
+            --disc-stroke-movable: #d97706;
+            --ghost-fill: #cfa87b;
+            --ghost-stroke: #8f6b43;
+            --origin-stroke: #78716c;
+            --trail-black: #d6d3d1;
         }
 
         *,
@@ -260,13 +344,13 @@
         }
 
         .btn--primary {
-            background: var(--ink);
-            border-color: var(--ink);
-            color: #ffffff;
+            background: var(--accent);
+            border-color: var(--accent);
+            color: var(--accent-ink);
         }
 
         .btn--primary:hover:not(:disabled) {
-            background: #292524;
+            background: var(--accent-hover);
         }
 
         .btn--icon {
@@ -296,6 +380,18 @@
             gap: 2px;
         }
 
+        .seg-group--full {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            width: 100%;
+            padding: 3px;
+        }
+
+        .seg-group--full .seg-btn {
+            min-height: 34px;
+            font-size: 0.82rem;
+        }
+
         .seg-btn {
             display: inline-flex;
             align-items: center;
@@ -320,7 +416,7 @@
         .seg-btn.is-active {
             background: var(--surface);
             color: var(--ink);
-            box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08);
+            box-shadow: 0 1px 2px rgba(28, 25, 23, 0.14);
         }
 
         .dot {
@@ -336,7 +432,8 @@
         }
 
         .dot--black {
-            background: var(--ink);
+            background: var(--black-dot-bg);
+            box-shadow: inset 0 0 0 1.25px var(--black-dot-ring);
         }
 
         .mode-note {
@@ -362,8 +459,8 @@
         }
 
         .status-bar.is-notice {
-            background: #fffbeb;
-            border-color: #fde68a;
+            background: var(--notice-bg);
+            border-color: var(--notice-border);
         }
 
         .status-bar__left {
@@ -408,7 +505,7 @@
             min-height: 0;
             min-width: 0;
             position: relative;
-            background: radial-gradient(circle at 50% 45%, #ffffff 0%, #f5f3ef 100%);
+            background: var(--stage-bg);
             border: 1px solid var(--border);
             border-radius: 20px;
             padding: 8px;
@@ -456,8 +553,8 @@
             min-height: 28px;
             padding: 4px 9px;
             font-size: 0.72rem;
-            background: rgba(255, 255, 255, 0.92);
-            box-shadow: 0 2px 8px rgba(28, 25, 23, 0.08);
+            background: var(--pill-bg);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
         }
 
         /* Smooth SVG camera, wooden disc, and token glides */
@@ -567,11 +664,11 @@
             right: 12px;
             margin: 0 auto;
             max-width: 440px;
-            background: rgba(255, 255, 255, 0.96);
+            background: var(--pill-bg);
             border: 1px solid var(--border-strong);
             border-radius: 14px;
             padding: 10px 12px;
-            box-shadow: 0 10px 28px rgba(28, 25, 23, 0.14);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
             display: flex;
             flex-wrap: wrap;
             align-items: center;
@@ -621,16 +718,17 @@
             width: 15px;
             height: 15px;
             border-radius: 50%;
-            background: #fef3c7;
-            border: 1px solid rgba(146, 64, 14, 0.45);
+            background: var(--pin-bg);
+            border: 1px solid var(--pin-border);
+            color: var(--pin-ink);
         }
 
-        /* Rules modal */
+        /* Rules & settings modals */
         .modal-backdrop {
             position: fixed;
             inset: 0;
             z-index: 60;
-            background: rgba(28, 25, 23, 0.44);
+            background: var(--backdrop);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -647,7 +745,25 @@
             border: 1px solid var(--border);
             border-radius: 16px;
             padding: 18px 20px;
-            box-shadow: 0 18px 42px rgba(0, 0, 0, 0.18);
+            box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+        }
+
+        .modal-card--compact {
+            max-width: 360px;
+        }
+
+        .settings-section {
+            margin-bottom: 12px;
+        }
+
+        .settings-label {
+            display: block;
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: var(--ink-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            margin-bottom: 6px;
         }
 
         .modal-header {
@@ -802,6 +918,12 @@
                 <button id="btn-rules" type="button" class="btn btn--ghost btn--icon" aria-expanded="false" aria-controls="nonaga-rules-modal" title="How to play" aria-label="How to play">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
                 </button>
+                <button id="btn-settings" type="button" class="btn btn--ghost btn--icon" aria-expanded="false" aria-controls="nonaga-settings-modal" title="Settings" aria-label="Settings">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3"/>
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+                    </svg>
+                </button>
                 <button id="btn-restart" type="button" class="btn btn--primary">New</button>
             </div>
         </header>
@@ -883,8 +1005,8 @@
             <span class="legend-item">
                 <span class="pin-swatch" aria-hidden="true">
                     <svg width="9" height="9" viewBox="0 0 12 12" fill="none">
-                        <rect x="2.5" y="5.2" width="7" height="5.2" rx="1.2" fill="#78350f"/>
-                        <path d="M4 5.2V3.8a2 2 0 0 1 4 0v1.4" stroke="#78350f" stroke-width="1.4" stroke-linecap="round"/>
+                        <rect x="2.5" y="5.2" width="7" height="5.2" rx="1.2" fill="currentColor"/>
+                        <path d="M4 5.2V3.8a2 2 0 0 1 4 0v1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
                     </svg>
                 </span>
                 <span>Pinned</span>
@@ -910,6 +1032,28 @@
             </div>
             <div class="modal-footer">
                 <button id="btn-rules-done" type="button" class="btn btn--primary">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="nonaga-settings-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title" data-backdrop-dismiss="true">
+        <div class="modal-card modal-card--compact">
+            <div class="modal-header">
+                <h2 id="settings-title" class="modal-title">Settings</h2>
+                <button id="btn-settings-close" type="button" class="btn btn--ghost btn--icon" aria-label="Close settings">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="settings-section">
+                <span class="settings-label">Theme</span>
+                <div class="seg-group seg-group--full" role="group" aria-label="Theme">
+                    <button id="theme-system" type="button" class="seg-btn is-active" data-theme-opt="system" aria-pressed="true">System</button>
+                    <button id="theme-light" type="button" class="seg-btn" data-theme-opt="light" aria-pressed="false">Light</button>
+                    <button id="theme-dark" type="button" class="seg-btn" data-theme-opt="dark" aria-pressed="false">Dark</button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button id="btn-settings-done" type="button" class="btn btn--primary">Done</button>
             </div>
         </div>
     </div>

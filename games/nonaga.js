@@ -22,6 +22,50 @@ import {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STORAGE_KEY = 'cowneck-nonaga-save-v1';
+const THEME_STORAGE_KEY = 'cowneck-nonaga-theme-v1';
+const VALID_THEMES = new Set(['system', 'light', 'dark']);
+
+function loadTheme() {
+    try {
+        const saved = localStorage.getItem(THEME_STORAGE_KEY);
+        if (VALID_THEMES.has(saved)) return saved;
+    } catch {
+        /* ignore storage errors */
+    }
+    return 'system';
+}
+
+function saveTheme(theme) {
+    try {
+        localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+        /* ignore storage errors */
+    }
+}
+
+const colorSchemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
+
+function applyTheme(theme) {
+    const isDark =
+        theme === 'dark' || (theme !== 'light' && Boolean(colorSchemeQuery?.matches));
+    const root = document.documentElement;
+    root.classList.toggle('dark-mode', isDark);
+    root.classList.toggle('light-mode', !isDark);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+        meta.setAttribute('content', isDark ? '#11100f' : '#f5f5f4');
+    }
+}
+
+let currentTheme = loadTheme();
+let showSettings = false;
+applyTheme(currentTheme);
+
+colorSchemeQuery?.addEventListener?.('change', () => {
+    if (currentTheme === 'system') {
+        applyTheme('system');
+    }
+});
 
 const HEX_POINTS = getHexPoints(HEX_SIZE);
 const INNER_HEX_POINTS = getHexPoints(HEX_SIZE - 4);
@@ -195,6 +239,11 @@ const els = {
     rulesModal: document.getElementById('nonaga-rules-modal'),
     btnRulesClose: document.getElementById('btn-rules-close'),
     btnRulesDone: document.getElementById('btn-rules-done'),
+    btnSettings: document.getElementById('btn-settings'),
+    settingsModal: document.getElementById('nonaga-settings-modal'),
+    btnSettingsClose: document.getElementById('btn-settings-close'),
+    btnSettingsDone: document.getElementById('btn-settings-done'),
+    themeBtns: Array.from(document.querySelectorAll('[data-theme-opt]')),
 };
 
 // Persistent SVG element pools (keyed by stable ID for smooth CSS transform glides)
@@ -840,7 +889,7 @@ function render() {
             svgEl('polygon', {
                 points: INNER_HEX_POINTS,
                 fill: 'none',
-                stroke: '#a8a29e',
+                stroke: 'var(--origin-stroke)',
                 'stroke-width': '1.5',
                 'stroke-dasharray': '3 4',
             })
@@ -888,8 +937,14 @@ function render() {
             node.g.removeAttribute('aria-label');
         }
 
-        node.base.setAttribute('fill', isMovable && !isSelectedDisc ? '#f3dfb9' : '#e6cba8');
-        node.base.setAttribute('stroke', isSelectedDisc ? '#2563eb' : isMovable ? '#b45309' : '#b88f61');
+        node.base.setAttribute(
+            'fill',
+            isMovable && !isSelectedDisc ? 'var(--disc-fill-movable)' : 'var(--disc-fill)'
+        );
+        node.base.setAttribute(
+            'stroke',
+            isSelectedDisc ? '#2563eb' : isMovable ? 'var(--disc-stroke-movable)' : 'var(--disc-stroke)'
+        );
         node.base.setAttribute('stroke-width', isSelectedDisc ? '3.2' : isMovable ? '2.4' : '2');
         node.movableFill.style.display = isMovable && !isSelectedDisc ? '' : 'none';
         node.pinIcon.style.display = isPinned && !isOccupied && !isSelectedDisc ? '' : 'none';
@@ -911,9 +966,9 @@ function render() {
         g.appendChild(
             svgEl('polygon', {
                 points: HEX_POINTS,
-                fill: '#e6cba8',
+                fill: 'var(--ghost-fill)',
                 'fill-opacity': '0.38',
-                stroke: '#b88f61',
+                stroke: 'var(--ghost-stroke)',
                 'stroke-width': '2',
                 'stroke-dasharray': '4 4',
                 class: 'ghost-poly',
@@ -946,7 +1001,7 @@ function render() {
     if (trailMove && trailMove.tokenFrom && trailMove.tokenTo && state.step !== 'token_dest') {
         const pFrom = hexStrToPixel(trailMove.tokenFrom);
         const pTo = hexStrToPixel(trailMove.tokenTo);
-        const trailColor = trailMove.side === 'p1' ? '#dc2626' : '#292524';
+        const trailColor = trailMove.side === 'p1' ? '#ef4444' : 'var(--trail-black)';
         const g = svgEl('g', { class: 'pointer-events-none', opacity: '0.32' });
         g.appendChild(
             svgEl('line', {
@@ -1121,8 +1176,16 @@ function render() {
         els.btnGameoverUndo.classList.toggle('is-hidden', state.history.length === 0);
     }
 
-    // 14. Rules modal
+    // 14. Rules & settings modals
     els.rulesModal.classList.toggle('is-hidden', !state.showRules);
+    els.btnRules.setAttribute('aria-expanded', String(state.showRules));
+    els.settingsModal.classList.toggle('is-hidden', !showSettings);
+    els.btnSettings.setAttribute('aria-expanded', String(showSettings));
+    for (const btn of els.themeBtns) {
+        const active = btn.dataset.themeOpt === currentTheme;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+    }
 
     persistState(state);
 }
@@ -1146,6 +1209,7 @@ function bindEvents() {
 
     els.btnRules.addEventListener('click', () => {
         state.showRules = !state.showRules;
+        if (state.showRules) showSettings = false;
         render();
     });
     els.btnRulesClose.addEventListener('click', () => {
@@ -1162,6 +1226,38 @@ function bindEvents() {
             render();
         }
     });
+
+    els.btnSettings.addEventListener('click', () => {
+        showSettings = !showSettings;
+        if (showSettings) state.showRules = false;
+        render();
+    });
+    els.btnSettingsClose.addEventListener('click', () => {
+        showSettings = false;
+        render();
+    });
+    els.btnSettingsDone.addEventListener('click', () => {
+        showSettings = false;
+        render();
+    });
+    els.settingsModal.addEventListener('click', (e) => {
+        if (e.target === els.settingsModal) {
+            showSettings = false;
+            render();
+        }
+    });
+
+    for (const btn of els.themeBtns) {
+        btn.addEventListener('click', () => {
+            const nextTheme = btn.dataset.themeOpt;
+            if (VALID_THEMES.has(nextTheme) && currentTheme !== nextTheme) {
+                currentTheme = nextTheme;
+                applyTheme(currentTheme);
+                saveTheme(currentTheme);
+                render();
+            }
+        });
+    }
 
     els.modeAi.addEventListener('click', () => {
         if (state.gameMode !== 'ai') startNewGame('ai', state.humanSide);
@@ -1269,7 +1365,10 @@ function bindEvents() {
             return;
         }
         if (e.key === 'Escape') {
-            if (state.showRules) {
+            if (showSettings) {
+                showSettings = false;
+                render();
+            } else if (state.showRules) {
                 state.showRules = false;
                 render();
             } else if (state.step === 'token_dest') {
