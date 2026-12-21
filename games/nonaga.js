@@ -237,11 +237,9 @@ const els = {
     legendP1: document.getElementById('legend-p1'),
     legendP2: document.getElementById('legend-p2'),
     rulesModal: document.getElementById('nonaga-rules-modal'),
-    btnRulesClose: document.getElementById('btn-rules-close'),
     btnRulesDone: document.getElementById('btn-rules-done'),
     btnSettings: document.getElementById('btn-settings'),
     settingsModal: document.getElementById('nonaga-settings-modal'),
-    btnSettingsClose: document.getElementById('btn-settings-close'),
     btnSettingsDone: document.getElementById('btn-settings-done'),
     themeBtns: Array.from(document.querySelectorAll('[data-theme-opt]')),
 };
@@ -1212,10 +1210,6 @@ function bindEvents() {
         if (state.showRules) showSettings = false;
         render();
     });
-    els.btnRulesClose.addEventListener('click', () => {
-        state.showRules = false;
-        render();
-    });
     els.btnRulesDone.addEventListener('click', () => {
         state.showRules = false;
         render();
@@ -1230,10 +1224,6 @@ function bindEvents() {
     els.btnSettings.addEventListener('click', () => {
         showSettings = !showSettings;
         if (showSettings) state.showRules = false;
-        render();
-    });
-    els.btnSettingsClose.addEventListener('click', () => {
-        showSettings = false;
         render();
     });
     els.btnSettingsDone.addEventListener('click', () => {
