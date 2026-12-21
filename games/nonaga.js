@@ -1201,6 +1201,19 @@ function bindEvents() {
     window.addEventListener('pointercancel', handleBoardPointerUp);
     els.boardStage.addEventListener('wheel', handleBoardWheel, { passive: false });
 
+    // Prevent iOS Safari page-level pinch-zoom (WebKit ignores CSS touch-action for multi-touch pinch)
+    document.addEventListener(
+        'touchmove',
+        (e) => {
+            if (e.touches.length > 1) {
+                e.preventDefault();
+            }
+        },
+        { passive: false }
+    );
+    document.addEventListener('gesturestart', (e) => e.preventDefault());
+    document.addEventListener('gesturechange', (e) => e.preventDefault());
+
     // Delegated SVG click handling
     els.boardStage.addEventListener('click', (e) => {
         if (e.target.closest('#gameover-pill, #btn-reset-view')) return;
