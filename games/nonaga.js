@@ -1570,18 +1570,17 @@ render();
 maybeScheduleAI();
 
 if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-        navigator.serviceWorker
-            .register('./nonaga-sw.js', { scope: './nonaga', updateViaCache: 'none' })
-            .then((reg) => {
-                document.addEventListener('visibilitychange', () => {
-                    if (document.visibilityState === 'visible') {
-                        reg.update().catch(() => {});
-                    }
-                });
-            })
-            .catch(() => {
-                /* ignore SW registration errors */
+    // Don't wait for the load event: a stalled analytics script would delay it, and offline support with it.
+    navigator.serviceWorker
+        .register('./nonaga-sw.js', { scope: './nonaga', updateViaCache: 'none' })
+        .then((reg) => {
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') {
+                    reg.update().catch(() => {});
+                }
             });
-    });
+        })
+        .catch(() => {
+            /* ignore SW registration errors */
+        });
 }
