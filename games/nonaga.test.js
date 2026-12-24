@@ -18,6 +18,7 @@ import {
     getWinningConnection,
     checkWin,
     getVisibleFrame,
+    getOpenSpots,
     computeBoardCamera,
     MIN_VIEWPORT_ZOOM,
     MAX_VIEWPORT_ZOOM,
@@ -165,6 +166,32 @@ describe('Nonaga camera framing', () => {
         // Zoomed in, the top of the panel must still be reachable by panning
         const zoomed = clampViewport(2, 0, 9999, frame);
         assert.ok(zoomed.panY >= frame.halfH);
+    });
+
+    it('holds the view still until the board outgrows it', () => {
+        const frame = getVisibleFrame(381, 599);
+        const discs = initBoard();
+        const start = computeBoardCamera(discs, getOpenSpots(discs), frame);
+
+        // Moving a disc into a spot that was already in view changes nothing
+        assert.ok(getOpenSpots(discs).includes('3,-1'));
+        const moved = discs.map((d) => (d === '-1,2' ? '1,-3' : d));
+        assert.deepEqual(computeBoardCamera(moved, getOpenSpots(moved), frame, start), start);
+
+        // A board too wide for the view zooms out, and everything is in frame again
+        const wide = Array.from({ length: 10 }, (_, q) => `${q},0`);
+        const zoomedOut = computeBoardCamera(wide, [], frame, start);
+        assert.ok(zoomedOut.scale < start.scale);
+        for (const coord of wide) {
+            const { x } = hexStrToPixel(coord);
+            assert.ok((Math.abs(x - zoomedOut.cx) + 24.3) * zoomedOut.scale <= frame.halfW);
+        }
+
+        // A slightly smaller board doesn't zoom back in, but a much smaller one does
+        const slightly = computeBoardCamera(wide.slice(1), [], frame, zoomedOut);
+        assert.equal(slightly.scale, zoomedOut.scale);
+        const compact = computeBoardCamera(discs, getOpenSpots(discs), frame, zoomedOut);
+        assert.equal(compact.scale, start.scale);
     });
 
     it('keeps focal point anchored while zooming and resets pan cleanly at 1x', () => {

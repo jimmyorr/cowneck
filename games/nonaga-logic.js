@@ -300,8 +300,10 @@ export const checkWin = (playerTokens) => Boolean(getWinningConnection(playerTok
 export const VIEWBOX_HALF = 185;
 export const VIEWBOX_SIZE = VIEWBOX_HALF * 2;
 const FULL_FRAME = { halfW: VIEWBOX_HALF, halfH: VIEWBOX_HALF };
-const FRAME_PAD = 34; // Hex radius (28) plus room for outlines and focus rings
+const FRAME_PAD_X = 28; // Hex half-width (24.2) plus room for outlines and focus rings
+const FRAME_PAD_Y = 32; // Hex half-height (28) plus the same room
 const MAX_CAMERA_SCALE = 1.45; // Keeps a compact board from ballooning on large screens
+const ZOOM_IN_THRESHOLD = 1.25; // How much larger the board must be able to get before zooming in
 
 /**
  * Visible area in SVG units. The square viewBox is fitted to the panel's shorter side,
@@ -313,7 +315,21 @@ export const getVisibleFrame = (width, height) => {
     return { halfW: (VIEWBOX_HALF * width) / minDim, halfH: (VIEWBOX_HALF * height) / minDim };
 };
 
-export const computeBoardCamera = (discsArray, extraCoords = [], frame = FULL_FRAME) => {
+// Every empty spot touching at least 2 discs, which covers anywhere a disc could be placed this turn
+export const getOpenSpots = (discsArray) => getValidDiscPlacements(discsArray, null);
+
+/**
+ * Frames the given hexes. With a previous camera, it moves as little as possible: the view holds
+ * still while everything fits, and zooms in only when that makes the board much larger.
+ * `coveredHeight` is the part of the frame hidden along the bottom edge.
+ */
+export const computeBoardCamera = (
+    discsArray,
+    extraCoords = [],
+    frame = FULL_FRAME,
+    prev = null,
+    coveredHeight = 0
+) => {
     if (!discsArray || discsArray.length === 0) {
         return { cx: 0, cy: 0, scale: 1 };
     }
@@ -324,20 +340,33 @@ export const computeBoardCamera = (discsArray, extraCoords = [], frame = FULL_FR
 
     for (const coord of [...discsArray, ...extraCoords]) {
         const { x, y } = hexStrToPixel(coord);
-        minX = Math.min(minX, x - FRAME_PAD);
-        maxX = Math.max(maxX, x + FRAME_PAD);
-        minY = Math.min(minY, y - FRAME_PAD);
-        maxY = Math.max(maxY, y + FRAME_PAD);
+        minX = Math.min(minX, x - FRAME_PAD_X);
+        maxX = Math.max(maxX, x + FRAME_PAD_X);
+        minY = Math.min(minY, y - FRAME_PAD_Y);
+        maxY = Math.max(maxY, y + FRAME_PAD_Y);
     }
 
+    const fitScale = Math.min(
+        MAX_CAMERA_SCALE,
+        (frame.halfW * 2) / (maxX - minX),
+        (frame.halfH * 2 - coveredHeight) / (maxY - minY)
+    );
+    if (!prev || fitScale > prev.scale * ZOOM_IN_THRESHOLD) {
+        return {
+            cx: (minX + maxX) / 2,
+            cy: (minY + maxY) / 2 + coveredHeight / 2 / fitScale,
+            scale: fitScale,
+        };
+    }
+
+    const scale = Math.min(prev.scale, fitScale);
+    const halfW = frame.halfW / scale;
+    const top = frame.halfH / scale;
+    const bottom = (frame.halfH - coveredHeight) / scale;
     return {
-        cx: (minX + maxX) / 2,
-        cy: (minY + maxY) / 2,
-        scale: Math.min(
-            MAX_CAMERA_SCALE,
-            (frame.halfW * 2) / (maxX - minX),
-            (frame.halfH * 2) / (maxY - minY)
-        ),
+        cx: Math.min(minX + halfW, Math.max(maxX - halfW, prev.cx)),
+        cy: Math.min(minY + top, Math.max(maxY - bottom, prev.cy)),
+        scale,
     };
 };
 

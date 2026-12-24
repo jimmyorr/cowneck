@@ -15,6 +15,7 @@ import {
     VIEWBOX_SIZE,
     MIN_VIEWPORT_ZOOM,
     getVisibleFrame,
+    getOpenSpots,
     computeBoardCamera,
     clampViewport,
     zoomViewportAt,
@@ -432,6 +433,7 @@ function startNewGame(nextMode = state.gameMode, nextHumanSide = state.humanSide
     const replacedGame = isUnfinished ? { ...lastSavedGame, replacedGame: null } : state.replacedGame;
     state = createFreshState(nextMode, state.difficulty, nextHumanSide);
     state.replacedGame = replacedGame;
+    camera = null;
     if (isUnfinished) state.notice = 'New game. Undo brings back the last one.';
     render();
     maybeScheduleAI();
@@ -445,6 +447,7 @@ function restoreReplacedGame() {
         clearPendingTimers();
         resetViewport();
         state = restored;
+        camera = null;
     }
     render();
     maybeScheduleAI();
@@ -856,32 +859,38 @@ function getBoardFrame() {
     return getVisibleFrame(rect.width, rect.height);
 }
 
-function updateCamera(coords, discSet, movableDiscSet) {
-    // Frame every spot any movable disc could go to, so the view holds still while choosing one
-    const placements = new Set();
-    for (const d of movableDiscSet) {
-        for (const spot of getValidDiscPlacements(coords, d, discSet)) placements.add(spot);
-    }
+// Where the board is framed now, or null to frame it afresh
+let camera = null;
+
+function updateCamera() {
+    const coords = getDiscCoords();
 
     // Keep the board clear of the result bar along the bottom
-    const frame = getBoardFrame();
     let coveredHeight = 0;
     if (!els.gameoverPill.classList.contains('is-hidden')) {
-        const svgRect = els.boardSvg.getBoundingClientRect();
-        const covered = svgRect.bottom - els.gameoverPill.getBoundingClientRect().top;
+        const covered =
+            els.boardSvg.getBoundingClientRect().bottom - els.gameoverPill.getBoundingClientRect().top;
         coveredHeight = Math.max(0, clientDeltaToSvg(0, covered).dy);
     }
 
-    const { cx, cy, scale } = computeBoardCamera(coords, [...placements], {
-        halfW: frame.halfW,
-        halfH: Math.max(frame.halfH / 2, frame.halfH - coveredHeight / 2),
-    });
+    // Always leave room for the placement spots, so the view doesn't change during a turn
+    const frame = getBoardFrame();
+    const spots = getOpenSpots(coords);
+    camera ??= computeBoardCamera(coords, spots, frame);
+    if (state.step === 'game_over') {
+        // Only the board itself has to clear the result bar, and the end is no reason to zoom in
+        const next = computeBoardCamera(coords, [], frame, camera, coveredHeight);
+        if (next.scale <= camera.scale) camera = next;
+    } else {
+        camera = computeBoardCamera(coords, spots, frame, camera);
+    }
+
     els.boardCamera.style.transform =
-        `translate(0px, ${(-coveredHeight / 2).toFixed(2)}px) scale(${scale.toFixed(4)}) translate(${(-cx).toFixed(2)}px, ${(-cy).toFixed(2)}px)`;
+        `scale(${camera.scale.toFixed(4)}) translate(${(-camera.cx).toFixed(2)}px, ${(-camera.cy).toFixed(2)}px)`;
 }
 
 function render() {
-    const { coords, discSet, occupiedSet, tokenMovesByPiece, validTokenTargets, movableDiscSet, validGhostDiscs } =
+    const { discSet, occupiedSet, tokenMovesByPiece, validTokenTargets, movableDiscSet, validGhostDiscs } =
         computeDerived();
 
     // 1. Header & controls
@@ -1241,7 +1250,7 @@ function render() {
     }
 
     // 14. Camera framing (after the overlay, which takes space from the board)
-    updateCamera(coords, discSet, movableDiscSet);
+    updateCamera();
 
     // 15. Rules & settings modals
     els.rulesModal.classList.toggle('is-hidden', !state.showRules);
@@ -1640,11 +1649,17 @@ render();
 maybeScheduleAI();
 
 // Refit the board when the panel changes size, such as when the phone rotates
-new ResizeObserver(() => {
+let framedSize = null;
+new ResizeObserver(([{ contentRect }]) => {
     viewport = clampViewport(viewport.zoom, viewport.panX, viewport.panY, getBoardFrame());
     applyViewport(false);
-    const { coords, discSet, movableDiscSet } = computeDerived();
-    updateCamera(coords, discSet, movableDiscSet);
+    const { width, height } = contentRect;
+    // Small changes, such as the status bar growing by a few pixels, keep the current framing
+    if (!framedSize || Math.hypot(width - framedSize.width, height - framedSize.height) > 40) {
+        framedSize = { width, height };
+        camera = null;
+    }
+    updateCamera();
 }).observe(els.boardStage);
 
 if ('serviceWorker' in navigator) {

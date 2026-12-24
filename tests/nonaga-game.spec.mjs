@@ -89,6 +89,15 @@ for (const [name, width, height] of [
     });
 }
 
+test('the view does not move while choosing and placing a disc', async ({ page }) => {
+    const view = () => page.locator('#board-camera').evaluate((el) => el.style.transform);
+    const start = await view();
+    for (const selector of ['.token-piece.is-selectable', '[data-target-coord]', '.disc-piece.is-movable']) {
+        await page.locator(selector).first().click();
+        expect(await view()).toBe(start);
+    }
+});
+
 test('the strip behind the status bar does not cover the header', async ({ page }) => {
     const strip = await page.locator('.top-bar-bg').boundingBox();
     const header = await page.locator('.top-bar').boundingBox();
