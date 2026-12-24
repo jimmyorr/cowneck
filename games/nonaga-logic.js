@@ -563,14 +563,67 @@ const evaluateOpponentBestReply = (
     return worstForAI;
 };
 
+// Every full turn (slide plus disc move) for a side. Slides that win on the spot are left out.
+function* generateTurns(discsArray, discSet, tokens, side, lastPlacedStr) {
+    const occupied = new Set([...tokens.p1, ...tokens.p2]);
+    for (let i = 0; i < 3; i++) {
+        for (const tDest of getValidTokenMoves(tokens[side][i], discsArray, tokens, discSet, occupied)) {
+            const nextTokens = { ...tokens, [side]: replaceAt(tokens[side], i, tDest) };
+            if (checkWin(nextTokens[side])) continue;
+            const nextOccupied = new Set([...nextTokens.p1, ...nextTokens.p2]);
+            const movable = getMovableDiscs(discsArray, nextTokens, lastPlacedStr, discSet, nextOccupied);
+            if (movable.length === 0) {
+                yield { discsArray, discSet, tokens: nextTokens, occupied: nextOccupied, lastPlaced: null };
+            }
+            for (const dSrc of movable) {
+                for (const dDest of getValidDiscPlacements(discsArray, dSrc, discSet)) {
+                    const nextDiscs = discsArray.map((d) => (d === dSrc ? dDest : d));
+                    yield {
+                        discsArray: nextDiscs,
+                        discSet: new Set(nextDiscs),
+                        tokens: nextTokens,
+                        occupied: nextOccupied,
+                        lastPlaced: dDest,
+                    };
+                }
+            }
+        }
+    }
+}
+
+const canWinNow = (pos, side) => analyzeOneSlide(pos.tokens[side], pos.discSet, pos.occupied).immediateWins > 0;
+
+// True when `side` has just moved and wins next turn whatever the opponent replies
+const isForcedWin = (pos, side) => {
+    const oppSide = side === 'p1' ? 'p2' : 'p1';
+    if (!canWinNow(pos, side) || canWinNow(pos, oppSide)) return false;
+    for (const reply of generateTurns(pos.discsArray, pos.discSet, pos.tokens, oppSide, pos.lastPlaced)) {
+        if (!canWinNow(reply, side)) return false;
+    }
+    return true;
+};
+
+// True when `side` is to move and has a turn that forces a win. Undefined if time runs out first.
+const hasForcedWin = (pos, side, deadline) => {
+    for (const turn of generateTurns(pos.discsArray, pos.discSet, pos.tokens, side, pos.lastPlaced)) {
+        if (performance.now() > deadline) return undefined;
+        if (isForcedWin(turn, side)) return true;
+    }
+    return false;
+};
+
+const MASTER_BUDGET_MS = 350;
+
 export const chooseAIMove = (
     discsArray,
     tokens,
     lastPlacedDisc,
     aiSide = 'p2',
     difficulty = 'tactical',
-    rng = Math.random
+    rng = Math.random,
+    budgetMs = MASTER_BUDGET_MS
 ) => {
+    const deadline = performance.now() + budgetMs;
     const discSet = new Set(discsArray);
     const occupiedSet = new Set([...tokens.p1, ...tokens.p2]);
     const myTokens = tokens[aiSide];
@@ -643,6 +696,20 @@ export const chooseAIMove = (
 
     if (candidates.length === 0) return null;
 
+    const toPosition = (c) => ({
+        discsArray: c.dSrc ? discsArray.map((d) => (d === c.dSrc ? c.dDest : d)) : discsArray,
+        discSet: c.nextDiscSet,
+        tokens: c.tempTokens,
+        occupied: new Set([...c.tempTokens.p1, ...c.tempTokens.p2]),
+        lastPlaced: c.dDest,
+    });
+
+    // Master plays any guaranteed win, not only one that happens to score well at first glance
+    if (difficulty === 'master') {
+        const win = candidates.find((c) => isForcedWin(toPosition(c), aiSide));
+        if (win) return { tIdx: win.tIdx, tDest: win.tDest, dSrc: win.dSrc, dDest: win.dDest };
+    }
+
     let pool = candidates;
     if (difficulty === 'master' || difficulty === 'tactical') {
         const isMaster = difficulty === 'master';
@@ -677,6 +744,22 @@ export const chooseAIMove = (
 
         // Compare strictly among lookahead-verified candidates so unchecked moves never bypass search
         pool = searched;
+
+        // Master takes its best move that doesn't hand the opponent a guaranteed win
+        if (isMaster) {
+            const oppSide = aiSide === 'p1' ? 'p2' : 'p1';
+            const ranked = [
+                ...searched.sort((a, b) => b.finalScore - a.finalScore),
+                ...candidates.slice(searched.length),
+            ];
+            for (const cand of ranked) {
+                const pos = toPosition(cand);
+                if (canWinNow(pos, oppSide)) continue;
+                const loses = hasForcedWin(pos, oppSide, deadline);
+                if (loses === undefined) break;
+                if (!loses) return { tIdx: cand.tIdx, tDest: cand.tDest, dSrc: cand.dSrc, dDest: cand.dDest };
+            }
+        }
     } else {
         for (let k = 0; k < candidates.length; k++) {
             candidates[k].finalScore = candidates[k].baseScore + rng() * 5.2;

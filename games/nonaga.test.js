@@ -235,6 +235,61 @@ describe('Nonaga AI search & full simulations', () => {
         }
     });
 
+    it('never passes up a guaranteed next-turn win on Master', () => {
+        const turns = function* (discs, tokens, side, last) {
+            for (let i = 0; i < 3; i++) {
+                for (const to of getValidTokenMoves(tokens[side][i], discs, tokens)) {
+                    const next = { ...tokens, [side]: replaceAt(tokens[side], i, to) };
+                    const movable = getMovableDiscs(discs, next, last);
+                    if (movable.length === 0) yield { discs, tokens: next, last: null, key: `${i},${to}` };
+                    for (const from of movable) {
+                        for (const spot of getValidDiscPlacements(discs, from)) {
+                            yield {
+                                discs: discs.map((d) => (d === from ? spot : d)),
+                                tokens: next,
+                                last: spot,
+                                key: `${i},${to},${from},${spot}`,
+                            };
+                        }
+                    }
+                }
+            }
+        };
+        const canWin = ({ discs, tokens }, side) =>
+            tokens[side].some((from, i) =>
+                getValidTokenMoves(from, discs, tokens).some((to) => checkWin(replaceAt(tokens[side], i, to)))
+            );
+        const isForced = (pos, side, opp) => {
+            if (!canWin(pos, side) || canWin(pos, opp)) return false;
+            for (const reply of turns(pos.discs, pos.tokens, opp, pos.last)) {
+                if (!canWin(reply, side)) return false;
+            }
+            return true;
+        };
+
+        let winsAvailable = 0;
+        for (let seed = 1; seed <= 6; seed++) {
+            const rng = seededRng(seed);
+            let pos = { discs: initBoard(), tokens: initTokens(), last: null };
+            for (let ply = 0; ply < 16; ply++) {
+                const [side, opp] = ply % 2 ? ['p2', 'p1'] : ['p1', 'p2'];
+                if (canWin(pos, side)) break;
+                const options = [...turns(pos.discs, pos.tokens, side, pos.last)];
+                const winning = new Set(options.filter((o) => isForced(o, side, opp)).map((o) => o.key));
+                // No time budget, so a slow machine can't change the outcome
+                const move = chooseAIMove(pos.discs, pos.tokens, pos.last, side, 'master', rng, Infinity);
+                const key = [move.tIdx, move.tDest, move.dSrc, move.dDest].filter((v) => v !== null).join(',');
+                if (winning.size > 0) {
+                    winsAvailable++;
+                    assert.ok(winning.has(key), `missed a guaranteed win (seed ${seed}, ply ${ply})`);
+                }
+                pos = options.find((o) => o.key === key);
+                assert.ok(pos, 'Master must play a legal move');
+            }
+        }
+        assert.ok(winsAvailable > 0, 'the games must include guaranteed wins');
+    });
+
     for (const difficulty of ['casual', 'tactical', 'master']) {
         it(`plays a valid multi-turn AI vs AI game (${difficulty}) with zero illegal moves`, () => {
             const rng = seededRng(difficulty === 'master' ? 101 : difficulty === 'tactical' ? 202 : 303);
