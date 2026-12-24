@@ -14,7 +14,9 @@ import {
     checkWin,
     VIEWBOX_SIZE,
     MIN_VIEWPORT_ZOOM,
+    getVisibleFrame,
     computeBoardCamera,
+    clampViewport,
     zoomViewportAt,
     panViewport,
     chooseAIMove,
@@ -99,6 +101,7 @@ function createFreshState(gameMode = 'ai', difficulty = 'tactical', humanSide = 
         winReason: 'connect',
         notice: null,
         history: [],
+        replacedGame: null,
         showRules: false,
         hideGameOverOverlay: false,
     };
@@ -107,8 +110,15 @@ function createFreshState(gameMode = 'ai', difficulty = 'tactical', humanSide = 
 function loadSavedState() {
     try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return null;
-        const data = JSON.parse(raw);
+        return raw ? restoreState(JSON.parse(raw)) : null;
+    } catch {
+        return null;
+    }
+}
+
+// Rebuilds a playable state from saved data, or returns null if the data is unusable
+function restoreState(data) {
+    try {
         if (!data || !Array.isArray(data.discPieces) || data.discPieces.length !== 19) return null;
         if (!data.tokens || !Array.isArray(data.tokens.p1) || !Array.isArray(data.tokens.p2)) return null;
         if (data.tokens.p1.length !== 3 || data.tokens.p2.length !== 3) return null;
@@ -156,6 +166,7 @@ function loadSavedState() {
             winReason: data.winReason === 'blockade' ? 'blockade' : 'connect',
             notice: null,
             history: Array.isArray(data.history) ? data.history.slice(-40) : [],
+            replacedGame: data.replacedGame || null,
             showRules: false,
             hideGameOverOverlay: false,
         };
@@ -163,6 +174,9 @@ function loadSavedState() {
         return null;
     }
 }
+
+// Most recent saveable snapshot of the game on screen
+let lastSavedGame = null;
 
 function persistState(st) {
     try {
@@ -183,7 +197,9 @@ function persistState(st) {
             winner: st.winner,
             winReason: st.winReason,
             history: st.history.slice(-40),
+            replacedGame: st.replacedGame,
         };
+        lastSavedGame = payload;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
         /* ignore storage errors */
@@ -411,13 +427,34 @@ function startNewGame(nextMode = state.gameMode, nextHumanSide = state.humanSide
     sessionId += 1;
     clearPendingTimers();
     resetViewport();
+    // Keep an unfinished game so Undo can bring it back
+    const isUnfinished = state.history.length > 0 && state.step !== 'game_over';
+    const replacedGame = isUnfinished ? { ...lastSavedGame, replacedGame: null } : state.replacedGame;
     state = createFreshState(nextMode, state.difficulty, nextHumanSide);
+    state.replacedGame = replacedGame;
+    if (isUnfinished) state.notice = 'New game. Undo brings back the last one.';
+    render();
+    maybeScheduleAI();
+}
+
+function restoreReplacedGame() {
+    const restored = restoreState(state.replacedGame);
+    state.replacedGame = null;
+    if (restored) {
+        sessionId += 1;
+        clearPendingTimers();
+        resetViewport();
+        state = restored;
+    }
     render();
     maybeScheduleAI();
 }
 
 function handleUndo() {
-    if (state.history.length === 0) return;
+    if (state.history.length === 0) {
+        if (state.replacedGame) restoreReplacedGame();
+        return;
+    }
     sessionId += 1;
     clearPendingTimers();
 
@@ -636,6 +673,7 @@ function handleHexClick(coord) {
                     lastMove: state.lastMove,
                 },
             ];
+            state.replacedGame = null;
             state.notice = null;
 
             const idx = state.tokens[state.turn].indexOf(state.selectedItem);
@@ -813,13 +851,45 @@ function getStatusMessage() {
     return '';
 }
 
+function getBoardFrame() {
+    const rect = els.boardSvg.getBoundingClientRect();
+    return getVisibleFrame(rect.width, rect.height);
+}
+
+function updateCamera(coords, discSet, movableDiscSet) {
+    // Frame every spot any movable disc could go to, so the view holds still while choosing one
+    const placements = new Set();
+    for (const d of movableDiscSet) {
+        for (const spot of getValidDiscPlacements(coords, d, discSet)) placements.add(spot);
+    }
+
+    // Keep the board clear of the result bar along the bottom
+    const frame = getBoardFrame();
+    let coveredHeight = 0;
+    if (!els.gameoverPill.classList.contains('is-hidden')) {
+        const svgRect = els.boardSvg.getBoundingClientRect();
+        const covered = svgRect.bottom - els.gameoverPill.getBoundingClientRect().top;
+        coveredHeight = Math.max(0, clientDeltaToSvg(0, covered).dy);
+    }
+
+    const { cx, cy, scale } = computeBoardCamera(coords, [...placements], {
+        halfW: frame.halfW,
+        halfH: Math.max(frame.halfH / 2, frame.halfH - coveredHeight / 2),
+    });
+    els.boardCamera.style.transform =
+        `translate(0px, ${(-coveredHeight / 2).toFixed(2)}px) scale(${scale.toFixed(4)}) translate(${(-cx).toFixed(2)}px, ${(-cy).toFixed(2)}px)`;
+}
+
 function render() {
     const { coords, discSet, occupiedSet, tokenMovesByPiece, validTokenTargets, movableDiscSet, validGhostDiscs } =
         computeDerived();
 
     // 1. Header & controls
     els.turnPill.textContent = `Turn ${state.turnNumber}`;
-    els.btnUndo.disabled = state.history.length === 0;
+    const undoRestoresGame = state.history.length === 0 && Boolean(state.replacedGame);
+    els.btnUndo.disabled = state.history.length === 0 && !undoRestoresGame;
+    els.btnUndo.title = undoRestoresGame ? 'Bring back the last game (Ctrl+Z)' : 'Undo move (Ctrl+Z)';
+    els.btnUndo.setAttribute('aria-label', undoRestoresGame ? 'Bring back the last game' : 'Undo move');
     els.btnRules.setAttribute('aria-expanded', String(state.showRules));
 
     const isAi = state.gameMode === 'ai';
@@ -864,10 +934,6 @@ function render() {
         state.gameMode === '2p' ? 'Red (1st)' : state.humanSide === 'p1' ? 'Red (you)' : 'Red (AI)';
     els.legendP2.textContent =
         state.gameMode === '2p' ? 'Black (2nd)' : state.humanSide === 'p2' ? 'Black (you)' : 'Black (AI)';
-
-    // 4. Camera framing (includes Step-2 ghost hexes so outer targets never clip)
-    const camera = computeBoardCamera(coords, validGhostDiscs);
-    els.boardCamera.style.transform = `scale(${camera.scale.toFixed(4)}) translate(${(-camera.cx).toFixed(2)}px, ${(-camera.cy).toFixed(2)}px)`;
 
     // 5. Previous disc origin subtle outline
     els.layerOrigin.replaceChildren();
@@ -1174,7 +1240,10 @@ function render() {
         els.btnGameoverUndo.classList.toggle('is-hidden', state.history.length === 0);
     }
 
-    // 14. Rules & settings modals
+    // 14. Camera framing (after the overlay, which takes space from the board)
+    updateCamera(coords, discSet, movableDiscSet);
+
+    // 15. Rules & settings modals
     els.rulesModal.classList.toggle('is-hidden', !state.showRules);
     els.btnRules.setAttribute('aria-expanded', String(state.showRules));
     els.settingsModal.classList.toggle('is-hidden', !showSettings);
@@ -1348,7 +1417,7 @@ function bindEvents() {
     // Global shortcuts: Escape & Ctrl/Cmd+Z
     window.addEventListener('keydown', (e) => {
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-            if (state.history.length > 0) {
+            if (!els.btnUndo.disabled) {
                 e.preventDefault();
                 handleUndo();
             }
@@ -1475,7 +1544,8 @@ function handleBoardPointerMove(e) {
                 prevFocal.x,
                 prevFocal.y,
                 nextFocal.x - prevFocal.x,
-                nextFocal.y - prevFocal.y
+                nextFocal.y - prevFocal.y,
+                getBoardFrame()
             );
             applyViewport(true);
         }
@@ -1500,7 +1570,7 @@ function handleBoardPointerMove(e) {
         const { dx, dy } = clientDeltaToSvg(e.clientX - panStart.lastX, e.clientY - panStart.lastY);
         panStart.lastX = e.clientX;
         panStart.lastY = e.clientY;
-        viewport = panViewport(viewport, dx, dy);
+        viewport = panViewport(viewport, dx, dy, getBoardFrame());
         applyViewport(true);
         suppressClickUntil = performance.now() + 400;
     }
@@ -1545,7 +1615,7 @@ function handleBoardWheel(e) {
     e.preventDefault();
     const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025));
     const focal = clientToSvg(e.clientX, e.clientY);
-    viewport = zoomViewportAt(viewport, viewport.zoom * factor, focal.x, focal.y);
+    viewport = zoomViewportAt(viewport, viewport.zoom * factor, focal.x, focal.y, 0, 0, getBoardFrame());
     applyViewport(true);
 
     if (wheelSettleTimer !== null) {
@@ -1568,6 +1638,14 @@ bindEvents();
 applyViewport(false);
 render();
 maybeScheduleAI();
+
+// Refit the board when the panel changes size, such as when the phone rotates
+new ResizeObserver(() => {
+    viewport = clampViewport(viewport.zoom, viewport.panX, viewport.panY, getBoardFrame());
+    applyViewport(false);
+    const { coords, discSet, movableDiscSet } = computeDerived();
+    updateCamera(coords, discSet, movableDiscSet);
+}).observe(els.boardStage);
 
 if ('serviceWorker' in navigator) {
     // Don't wait for the load event: a stalled analytics script would delay it, and offline support with it.

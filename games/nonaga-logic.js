@@ -299,10 +299,21 @@ export const checkWin = (playerTokens) => Boolean(getWinningConnection(playerTok
 
 export const VIEWBOX_HALF = 185;
 export const VIEWBOX_SIZE = VIEWBOX_HALF * 2;
-const DISC_PAD = 76; // Comfortable margin around placed discs
-const GHOST_PAD = 42; // Guarantees outer Step-2 ghost hexes + focus rings stay fully in frame
+const FULL_FRAME = { halfW: VIEWBOX_HALF, halfH: VIEWBOX_HALF };
+const FRAME_PAD = 34; // Hex radius (28) plus room for outlines and focus rings
+const MAX_CAMERA_SCALE = 1.45; // Keeps a compact board from ballooning on large screens
 
-export const computeBoardCamera = (discsArray, extraCoords = []) => {
+/**
+ * Visible area in SVG units. The square viewBox is fitted to the panel's shorter side,
+ * so the longer side shows extra space that the board can use.
+ */
+export const getVisibleFrame = (width, height) => {
+    const minDim = Math.min(width, height);
+    if (!(minDim > 0)) return FULL_FRAME;
+    return { halfW: (VIEWBOX_HALF * width) / minDim, halfH: (VIEWBOX_HALF * height) / minDim };
+};
+
+export const computeBoardCamera = (discsArray, extraCoords = [], frame = FULL_FRAME) => {
     if (!discsArray || discsArray.length === 0) {
         return { cx: 0, cy: 0, scale: 1 };
     }
@@ -311,58 +322,54 @@ export const computeBoardCamera = (discsArray, extraCoords = []) => {
     let minY = Infinity;
     let maxY = -Infinity;
 
-    for (let i = 0; i < discsArray.length; i++) {
-        const { x, y } = hexStrToPixel(discsArray[i]);
-        if (x - DISC_PAD < minX) minX = x - DISC_PAD;
-        if (x + DISC_PAD > maxX) maxX = x + DISC_PAD;
-        if (y - DISC_PAD < minY) minY = y - DISC_PAD;
-        if (y + DISC_PAD > maxY) maxY = y + DISC_PAD;
+    for (const coord of [...discsArray, ...extraCoords]) {
+        const { x, y } = hexStrToPixel(coord);
+        minX = Math.min(minX, x - FRAME_PAD);
+        maxX = Math.max(maxX, x + FRAME_PAD);
+        minY = Math.min(minY, y - FRAME_PAD);
+        maxY = Math.max(maxY, y + FRAME_PAD);
     }
 
-    for (let i = 0; i < extraCoords.length; i++) {
-        const { x, y } = hexStrToPixel(extraCoords[i]);
-        if (x - GHOST_PAD < minX) minX = x - GHOST_PAD;
-        if (x + GHOST_PAD > maxX) maxX = x + GHOST_PAD;
-        if (y - GHOST_PAD < minY) minY = y - GHOST_PAD;
-        if (y + GHOST_PAD > maxY) maxY = y + GHOST_PAD;
-    }
-
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
-    const span = Math.max(VIEWBOX_SIZE, maxX - minX, maxY - minY);
-    const scale = VIEWBOX_SIZE / span;
-
-    return { cx, cy, scale };
+    return {
+        cx: (minX + maxX) / 2,
+        cy: (minY + maxY) / 2,
+        scale: Math.min(
+            MAX_CAMERA_SCALE,
+            (frame.halfW * 2) / (maxX - minX),
+            (frame.halfH * 2) / (maxY - minY)
+        ),
+    };
 };
 
 export const MIN_VIEWPORT_ZOOM = 1;
 export const MAX_VIEWPORT_ZOOM = 2.8;
 const VIEWPORT_PAN_MARGIN = 45;
 
-export const clampViewport = (zoom, panX, panY) => {
+export const clampViewport = (zoom, panX, panY, frame = FULL_FRAME) => {
     const z = Math.min(MAX_VIEWPORT_ZOOM, Math.max(MIN_VIEWPORT_ZOOM, zoom));
     if (z <= MIN_VIEWPORT_ZOOM + 0.001) {
         return { zoom: MIN_VIEWPORT_ZOOM, panX: 0, panY: 0 };
     }
-    const maxPan = VIEWBOX_HALF * (z - 1) + VIEWPORT_PAN_MARGIN;
+    const maxPanX = frame.halfW * (z - 1) + VIEWPORT_PAN_MARGIN;
+    const maxPanY = frame.halfH * (z - 1) + VIEWPORT_PAN_MARGIN;
     return {
         zoom: z,
-        panX: Math.min(maxPan, Math.max(-maxPan, panX)),
-        panY: Math.min(maxPan, Math.max(-maxPan, panY)),
+        panX: Math.min(maxPanX, Math.max(-maxPanX, panX)),
+        panY: Math.min(maxPanY, Math.max(-maxPanY, panY)),
     };
 };
 
-export const zoomViewportAt = (vp, nextZoom, focalX, focalY, panDeltaX = 0, panDeltaY = 0) => {
+export const zoomViewportAt = (vp, nextZoom, focalX, focalY, panDeltaX = 0, panDeltaY = 0, frame = FULL_FRAME) => {
     const z = Math.min(MAX_VIEWPORT_ZOOM, Math.max(MIN_VIEWPORT_ZOOM, nextZoom));
     const boardX = (focalX - vp.panX) / vp.zoom;
     const boardY = (focalY - vp.panY) / vp.zoom;
     const nextPanX = focalX + panDeltaX - z * boardX;
     const nextPanY = focalY + panDeltaY - z * boardY;
-    return clampViewport(z, nextPanX, nextPanY);
+    return clampViewport(z, nextPanX, nextPanY, frame);
 };
 
-export const panViewport = (vp, deltaX, deltaY) =>
-    clampViewport(vp.zoom, vp.panX + deltaX, vp.panY + deltaY);
+export const panViewport = (vp, deltaX, deltaY, frame = FULL_FRAME) =>
+    clampViewport(vp.zoom, vp.panX + deltaX, vp.panY + deltaY, frame);
 
 // --- AI Evaluation & Search ---
 

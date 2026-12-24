@@ -17,6 +17,7 @@ import {
     hasAnyTokenMove,
     getWinningConnection,
     checkWin,
+    getVisibleFrame,
     computeBoardCamera,
     MIN_VIEWPORT_ZOOM,
     MAX_VIEWPORT_ZOOM,
@@ -140,6 +141,30 @@ describe('Nonaga camera framing', () => {
             assert.ok(Math.abs(sx) + margin <= VIEWBOX_HALF + 0.5, `x out of bounds for ${coord}`);
             assert.ok(Math.abs(sy) + margin <= VIEWBOX_HALF + 0.5, `y out of bounds for ${coord}`);
         }
+    });
+
+    it('fills a tall panel instead of framing the board as a square', () => {
+        const frame = getVisibleFrame(381, 599);
+        assert.equal(frame.halfW, VIEWBOX_HALF);
+        assert.ok(frame.halfH > VIEWBOX_HALF * 1.5);
+
+        const opening = computeBoardCamera(initBoard(), [], frame);
+        const boardWidth = 5 * 28 * Math.sqrt(3) * opening.scale;
+        assert.ok(boardWidth > 0.9 * frame.halfW * 2, 'opening board uses the panel width');
+
+        // A tall, narrow board may use the full height, but must stay inside it
+        const tall = Array.from({ length: 9 }, (_, i) => `${-Math.floor(i / 2)},${i}`);
+        const cam = computeBoardCamera(tall, [], frame);
+        assert.ok(cam.scale > computeBoardCamera(tall).scale);
+        for (const coord of tall) {
+            const { x, y } = hexStrToPixel(coord);
+            assert.ok((Math.abs(x - cam.cx) + 28) * cam.scale <= frame.halfW);
+            assert.ok((Math.abs(y - cam.cy) + 28) * cam.scale <= frame.halfH);
+        }
+
+        // Zoomed in, the top of the panel must still be reachable by panning
+        const zoomed = clampViewport(2, 0, 9999, frame);
+        assert.ok(zoomed.panY >= frame.halfH);
     });
 
     it('keeps focal point anchored while zooming and resets pan cleanly at 1x', () => {
